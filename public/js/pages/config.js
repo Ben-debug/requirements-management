@@ -99,6 +99,7 @@ async function loadConfig() {
   loadTemplateStatus();
   loadBackups();
   loadNavModules();
+  loadDbInspectTables();
 }
 
 function showAddConfig(cat) {
@@ -508,4 +509,127 @@ async function deleteBackup(name) {
 
 function downloadBackup(name) {
   location.href = '/api/backup/' + encodeURIComponent(name) + '/download';
+}
+
+// ---- 只读源表查询 ----
+let dbInspectTables = [];
+let dbInspectColumns = [];
+let dbInspectSeq = 0;
+
+function dbInspectCurrentTable() {
+  const sel = document.getElementById('db-inspect-table');
+  const name = sel ? sel.value : '';
+  return dbInspectTables.find(t => t.name === name) || null;
+}
+
+async function loadDbInspectTables() {
+  const sel = document.getElementById('db-inspect-table');
+  if (!sel) return;
+  try {
+    const d = await api('/api/db/tables');
+    dbInspectTables = d.data || [];
+    const previous = sel.value;
+    sel.innerHTML = dbInspectTables.map(t =>
+      `<option value="${escAttr(t.name)}">${esc(t.label)}（${Number(t.rowCount) || 0} 条）</option>`
+    ).join('');
+    if (previous && dbInspectTables.some(t => t.name === previous)) sel.value = previous;
+    const count = document.getElementById('db-inspect-count');
+    if (count) count.textContent = dbInspectTables.length + ' 张表';
+    onDbInspectTableChange();
+  } catch (e) {
+    const status = document.getElementById('db-inspect-status');
+    if (status) status.textContent = '表结构加载失败：' + (e.message || '未知错误');
+  }
+}
+
+function onDbInspectTableChange() {
+  const table = dbInspectCurrentTable();
+  dbInspectColumns = table ? table.columns : [];
+  const hasDate = !!(table && table.dateField);
+  ['db-inspect-date-label', 'db-inspect-date-from', 'db-inspect-date-to'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.visibility = hasDate ? 'visible' : 'hidden';
+  });
+  dbInspectQuery(1);
+}
+
+function dbInspectParams() {
+  const q = new URLSearchParams();
+  q.set('table', (document.getElementById('db-inspect-table') || {}).value || '');
+  const keyword = String((document.getElementById('db-inspect-keyword') || {}).value || '').trim();
+  if (keyword) q.set('keyword', keyword);
+  const from = (document.getElementById('db-inspect-date-from') || {}).value || '';
+  const to = (document.getElementById('db-inspect-date-to') || {}).value || '';
+  if (from) q.set('date_from', from);
+  if (to) q.set('date_to', to);
+  q.set('page_size', (document.getElementById('db-inspect-page-size') || {}).value || '50');
+  return q;
+}
+
+async function dbInspectQuery(page) {
+  const q = dbInspectParams();
+  q.set('page', String(Math.max(1, parseInt(page, 10) || 1)));
+  const seq = ++dbInspectSeq;
+  const status = document.getElementById('db-inspect-status');
+  if (status) status.textContent = '查询中...';
+  try {
+    const d = await api('/api/db/query?' + q.toString());
+    if (seq !== dbInspectSeq) return;  // 过期响应不覆盖最新结果
+    renderDbInspectResult(d.data);
+    if (status) status.textContent = '';
+  } catch (e) {
+    if (seq !== dbInspectSeq) return;
+    if (status) status.textContent = '查询失败：' + (e.message || '未知错误');
+  }
+}
+
+function renderDbInspectResult(r) {
+  const box = document.getElementById('db-inspect-result');
+  const pager = document.getElementById('db-inspect-pagination');
+  if (!box) return;
+  if (!r || !r.items || !r.items.length) {
+    box.innerHTML = '<div style="padding:20px;text-align:center;color:#999">没有匹配的记录</div>';
+    if (pager) pager.innerHTML = '';
+    return;
+  }
+  const cols = dbInspectColumns.length ? dbInspectColumns
+    : Object.keys(r.items[0]).map(k => ({ name: k, label: k, type: 'text' }));
+  const head = cols.map(c => `<th>${esc(c.label)}</th>`).join('');
+  const body = r.items.map(row => '<tr>' + cols.map(c => {
+    const raw = row[c.name];
+    const text = raw === null || raw === undefined || raw === '' ? '—' : String(raw);
+    return `<td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escAttr(text)}">${esc(text)}</td>`;
+  }).join('') + '</tr>').join('');
+  box.innerHTML = `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  if (!pager) return;
+  if (r.totalPages <= 1) {
+    pager.innerHTML = `<div class="page-info" style="margin:0 auto">共 ${r.total} 条</div>`;
+    return;
+  }
+  const p = r.page, n = r.totalPages;
+  pager.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;width:100%">
+    <div>
+      <button class="page-btn" onclick="dbInspectQuery(1)" ${p <= 1 ? 'disabled' : ''}>«</button>
+      <button class="page-btn" onclick="dbInspectQuery(${p - 1})" ${p <= 1 ? 'disabled' : ''}>‹</button>
+      <span class="page-info">第 ${p}/${n} 页（共 ${r.total} 条）</span>
+      <button class="page-btn" onclick="dbInspectQuery(${p + 1})" ${p >= n ? 'disabled' : ''}>›</button>
+      <button class="page-btn" onclick="dbInspectQuery(${n})" ${p >= n ? 'disabled' : ''}>»</button>
+    </div>
+    <div style="font-size:12px;color:#999">只读查询 · 最多 200 行/页</div>
+  </div>`;
+}
+
+function dbInspectReset() {
+  const keyword = document.getElementById('db-inspect-keyword');
+  const from = document.getElementById('db-inspect-date-from');
+  const to = document.getElementById('db-inspect-date-to');
+  if (keyword) keyword.value = '';
+  if (from) from.value = '';
+  if (to) to.value = '';
+  dbInspectQuery(1);
+}
+
+function dbInspectExport() {
+  const q = dbInspectParams();
+  location.href = '/api/db/export?' + q.toString();
 }

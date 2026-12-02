@@ -4,7 +4,7 @@
  */
 const { getDatabase } = require('../database');
 const config = require('../config');
-const { encodeName, sendFileInline, sendFileMissing, handleFileOpen, uniqueFilePath } = require('../utils');
+const { encodeName, sendFileInline, sendFileMissing, handleFileOpen, uniqueFilePath, logApiError } = require('../utils');
 const { wrap } = require('../middleware/error-handler');
 const path = require('path');
 const fs = require('fs');
@@ -83,6 +83,7 @@ module.exports = function (app) {
       if (!fs.existsSync(flowDir)) fs.mkdirSync(flowDir, { recursive: true });
       const destPath = uniqueFilePath(flowDir, fixedName);
       try { fs.copyFileSync(req.file.path, destPath); } catch (e) {
+        logApiError(req, e, '文件保存失败');
         return res.status(500).json({ success: false, message: '文件保存失败' });
       }
       const fileBatch = req.body.sub_batch || '';
@@ -226,6 +227,7 @@ module.exports = function (app) {
       if (!fs.existsSync(meetingDir)) fs.mkdirSync(meetingDir, { recursive: true });
       const destPath = uniqueFilePath(meetingDir, name);
       try { fs.copyFileSync(req.file.path, destPath); } catch (e) {
+        logApiError(req, e, '文件保存失败');
         return res.status(500).json({ success: false, message: '文件保存失败' });
       }
       db.prepare('UPDATE ccb_meetings SET file_name=?, file_path=? WHERE id=?').run(path.basename(destPath), destPath, req.params.id);

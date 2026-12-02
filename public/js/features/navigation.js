@@ -69,11 +69,18 @@ function switchDetailTab(tab) {
 }
 
 // ---- Hash 路由 ----
-document.addEventListener('DOMContentLoaded', async function () {
-  // 先读取导航菜单配置并应用显隐，再决定初始页面（隐藏模块的 hash 会自动回退）
-  try { const d = await api('/api/nav-modules'); applyNavVisibility(d.data); } catch (e) {}
-  const initPage = location.hash && location.hash.slice(1) || 'orders';
+document.addEventListener('DOMContentLoaded', function () {
+  // 首屏数据不等待导航配置：isNavModuleVisible 在配置未加载时放行，先渲染列表
   initPreferences();   // 先恢复排序/分组/每页条数，再触发首个列表请求
+  const initPage = location.hash && location.hash.slice(1) || 'orders';
+  api('/api/nav-modules').then(d => {
+    applyNavVisibility(d.data);
+    // 配置到达后若当前模块被隐藏，再回退到首个可见模块
+    if (!isNavModuleVisible(state.currentPage)) {
+      showToast('该模块未在导航菜单中启用，已切换到可用模块', 'info');
+      navigate(getFirstVisibleModule());
+    }
+  }).catch(() => {});
   loadDropdowns();
   navigate(initPage);
 });

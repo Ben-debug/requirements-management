@@ -1,40 +1,84 @@
 @echo off
-title 我的工作平台
+setlocal EnableDelayedExpansion
+chcp 65001 >nul 2>nul
+title My Workspace
 color 0B
-echo ============================================
-echo   我的工作平台 v2.4.0
-echo   MY WORKSPACE
-echo ============================================
-echo.
-echo 正在启动服务...
 
-:: Get the directory of this batch file
+rem Always start from the folder containing this script
 set "APP_DIR=%~dp0"
 cd /d "%APP_DIR%"
+if errorlevel 1 goto :fail_cd
 
-:: Create data directory if not exists
-if not exist "data" mkdir data
+echo ============================================
+echo   My Workspace v2.5.0
+echo ============================================
+echo.
 
-:: Check if node_modules exists
-if not exist "node_modules" (
-    echo [INFO] 正在安装依赖模块，请稍候...
-    call npm install --production --no-audit --no-fund 2>&1
-    if errorlevel 1 (
-        echo [ERROR] 依赖安装失败！请确保已安装 Node.js。
-        echo 下载地址: https://nodejs.org/
-        echo.
-        pause
-        exit /b 1
-    )
-    echo [INFO] 依赖安装完成。
+rem ---- precheck: Node.js ----
+where node >nul 2>nul
+if errorlevel 1 (
+    call :show_error "Node.js not found. Cannot start the service."
+    echo Install Node.js first: https://nodejs.org/
+    goto :fail
 )
 
-:: Start the server
-echo.
-echo [INFO] 服务启动中...
-echo [INFO] 请浏览器访问: http://localhost:3000
-echo [INFO] 按 Ctrl+C 停止服务
-echo.
-node server/index.js
+rem ---- precheck: entry file ----
+if not exist "server\index.js" (
+    call :show_error "server\index.js is missing. Installation is incomplete."
+    echo Re-extract the full package, or check the current folder.
+    goto :fail
+)
 
+if not exist "data" mkdir data
+if errorlevel 1 (
+    call :show_error "Cannot create the data folder. Check write permission."
+    goto :fail
+)
+
+rem ---- dependencies ----
+if not exist "node_modules" (
+    echo [INFO] Installing dependencies, please wait...
+    call npm install --production --no-audit --no-fund 2>&1
+    if errorlevel 1 (
+        call :show_error "Dependency installation failed. Check Node.js/npm and network."
+        goto :fail
+    )
+    echo [INFO] Dependencies installed.
+)
+
+echo.
+echo [INFO] Starting service...
+echo [INFO] Open http://localhost:3000 in your browser
+echo [INFO] Press Ctrl+C to stop
+echo.
+node server\index.js
+set "EXITCODE=!ERRORLEVEL!"
+if not "!EXITCODE!"=="0" (
+    call :show_error "Service exited with code !EXITCODE!. Check port 3000 or data folder permissions."
+)
+
+echo.
+echo [INFO] Service stopped. The window stays open so you can read the messages above.
 pause
+exit /b !EXITCODE!
+
+:show_error
+echo.
+echo ============================================
+echo   [ERROR] %~1
+echo ============================================
+echo.
+goto :eof
+
+:fail_cd
+echo [ERROR] Cannot enter script folder: %APP_DIR%
+goto :fail
+
+:fail
+echo.
+echo ============================================
+echo   Startup failed. Window stays open. Fix the issue above and retry.
+echo ============================================
+echo.
+pause
+exit /b 1

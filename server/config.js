@@ -41,6 +41,36 @@ if (process.pkg) {
 
 let configCache = null;
 
+// 应用根目录：与 paths.getRootDir() 一致，但不 require paths.js（避免循环依赖）
+const APP_ROOT = process.pkg ? path.dirname(process.execPath) : path.join(__dirname, '..');
+
+/**
+ * 自定义 data 目录的引导记录。
+ * 默认 data\config.json 被误删时，靠这个文件找回真正的 config.json 与口令。
+ * 可用环境变量覆盖，便于测试。
+ */
+function bootstrapFile() {
+  return process.env.REQMGR_BOOTSTRAP_FILE || path.join(APP_ROOT, 'data-location.txt');
+}
+
+function getBootstrapDataDir() {
+  try {
+    if (!fs.existsSync(bootstrapFile())) return '';
+    return fs.readFileSync(bootstrapFile(), 'utf8').trim();
+  } catch (e) { return ''; }
+}
+
+function setBootstrapDataDir(dir) {
+  try {
+    const value = String(dir || '').trim();
+    if (!value) {
+      if (fs.existsSync(bootstrapFile())) fs.unlinkSync(bootstrapFile());
+    } else {
+      fs.writeFileSync(bootstrapFile(), value, 'utf8');
+    }
+  } catch (e) { /* 只读目录时忽略，不影响主流程 */ }
+}
+
 function configPath() {
   return path.join(configDir, 'config.json');
 }
@@ -115,6 +145,30 @@ function deleteItem(cat, label) {
   data[cat].splice(idx, 1);
   save();
   return true;
+}
+
+/** 名称格式归一：全角转半角、去首尾空格、合并空白、忽略大小写 */
+function normalizeLabel(label) {
+  return String(label == null ? '' : label).normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * 查找与输入版本重复或格式近似的已有版本。
+ * exact：仅大小写/全半角/空格差异；否则若命中历史别名则视为近似。
+ * 命中返回 { label: 已有标准名, exact: boolean }，未命中返回 null。
+ */
+function findSimilarVersion(label) {
+  const target = normalizeLabel(label);
+  if (!target) return null;
+  const versions = getCategory('version');
+  const same = versions.find(v => normalizeLabel(v) === target);
+  if (same !== undefined) return { label: same, exact: true };
+  for (const v of versions) {
+    if (expandNames('version', v).some(n => normalizeLabel(n) === target)) {
+      return { label: v, exact: false };
+    }
+  }
+  return null;
 }
 
 // 可改名的分类：系统别名只影响后续扫描；部门/项目/版本改名时可自行选择是否同步更新历史数据
@@ -221,6 +275,7 @@ function setPath(name, value) {
   const data = load();
   if (!data.paths) data.paths = {};
   data.paths[name] = value;
+  if (name === 'data_dir') setBootstrapDataDir(value);
   save();
   return true;
 }
@@ -278,4 +333,4 @@ function verifyPassword(plain, stored) {
   } catch (e) { return false; }
 }
 
-module.exports = { getAll, getCategory, addItem, deleteItem, updateItem, isEditable, reorderCategory, getAliasEntries, getAliases, expandNames, snapshot, restore, getPath, setPath, load, setConfigDir, getConfigPath, getAuthPassword, setAuthPassword, verifyPassword, isLegacyPassword, getNavModules, setNavModules, normalizeNavModules };
+module.exports = { getAll, getCategory, addItem, deleteItem, updateItem, isEditable, reorderCategory, getAliasEntries, getAliases, expandNames, findSimilarVersion, normalizeLabel, snapshot, restore, getPath, setPath, getBootstrapDataDir, setBootstrapDataDir, load, setConfigDir, getConfigPath, getAuthPassword, setAuthPassword, verifyPassword, isLegacyPassword, getNavModules, setNavModules, normalizeNavModules };

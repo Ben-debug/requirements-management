@@ -4,7 +4,7 @@
  */
 const { getDatabase } = require('../database');
 const config = require('../config');
-const { normalizeDate } = require('../utils');
+const { normalizeDate, logApiError } = require('../utils');
 const { wrap } = require('../middleware/error-handler');
 const { createUploadMiddleware } = require('../middleware/upload');
 const xlsx = require('xlsx');
@@ -36,7 +36,12 @@ module.exports = function (app) {
         sql += ` AND department IN (${names.map(() => '?').join(',')})`;
         params.push(...names);
       }
-      if (keyword) { const k = `%${keyword}%`; sql += ' AND (order_number LIKE ? OR name LIKE ? OR proposer LIKE ?)'; params.push(k, k, k); }
+      if (keyword) {
+        // 与需求单列表、全局搜索保持一致的字段范围
+        const k = `%${keyword}%`;
+        sql += ' AND (order_number LIKE ? OR name LIKE ? OR proposer LIKE ? OR department LIKE ? OR EXISTS (SELECT 1 FROM requirement_points rp WHERE rp.order_id=requirement_orders.id AND (rp.description LIKE ? OR rp.point_number LIKE ?)))';
+        params.push(k, k, k, k, k, k);
+      }
       if (date_from) { sql += ' AND propose_date >= ?'; params.push(date_from); }
       if (date_to) { sql += ' AND propose_date <= ?'; params.push(date_to); }
       if (is_project === '1') {
@@ -75,7 +80,10 @@ module.exports = function (app) {
       const tmpPath = path.join(getUploadBaseDir(), tempFileName('template', '.xlsx'));
       xlsx.writeFile(wb, tmpPath);
       res.download(tmpPath, '需求单导入模板.xlsx', () => { try { fs.unlinkSync(tmpPath); } catch (e) {} });
-    } catch (err) { res.status(500).json({ success: false, message: '模板生成失败：' + err.message }); }
+    } catch (err) {
+      logApiError(req, err, '模板生成失败');
+      res.status(500).json({ success: false, message: '模板生成失败：' + err.message });
+    }
   });
 
   // ==================== 导入 ====================
@@ -213,6 +221,7 @@ module.exports = function (app) {
       res.json({ success: true, data: result });
     } catch (err) {
       try { fs.unlinkSync(req.file.path); } catch (e) {}
+      logApiError(req, err, '导入失败');
       res.status(500).json({ success: false, message: '导入失败：' + err.message });
     }
   });

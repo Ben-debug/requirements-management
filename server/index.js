@@ -24,7 +24,18 @@ app.use(express.json());
 const ROOT_DIR = paths.getRootDir();
 
 // ---- 自定义 data 目录初始化与数据迁移 ----
-const customDataDir = config.getPath('data_dir');
+// 引导记录放在安装目录根的 data-location.txt，不依赖 data\config.json，
+// 这样即使安装目录的 data 文件夹被误删，也能找回真正的配置与口令。
+let customDataDir = config.getPath('data_dir');
+if (customDataDir) {
+  config.setBootstrapDataDir(customDataDir);  // 旧版本用户首次启动时补写记录
+} else {
+  const recordedDir = config.getBootstrapDataDir();
+  if (recordedDir && fs.existsSync(recordedDir)) {
+    customDataDir = recordedDir;
+    console.log(`已从 data-location.txt 恢复自定义数据目录: ${recordedDir}`);
+  }
+}
 if (customDataDir) {
   initDataDir(customDataDir);
   if (!fs.existsSync(customDataDir)) fs.mkdirSync(customDataDir, { recursive: true });
@@ -66,7 +77,8 @@ console.log('  修改口令: 登录后到「参数配置 → 访问口令」');
 console.log('============================================\n');
 
 // ---- 静态文件 ----
-app.use(express.static(path.join(ROOT_DIR, 'public'), { maxAge: 0, etag: false }));
+// 静态资源带 ?v= 版本号做缓存失效，可安全设置长缓存；ETag 用于协商缓存
+app.use(express.static(path.join(ROOT_DIR, 'public'), { maxAge: '1h', etag: true, lastModified: true }));
 
 // ---- 首页 ----
 app.get('/', (req, res) => {
@@ -96,6 +108,7 @@ require('./routes/ledgers')(app);
 require('./routes/import-export')(app);
 require('./routes/assessment')(app);
 require('./routes/backup-routes')(app);
+require('./routes/db-inspect')(app);
 
 // ============================================================
 // 错误处理

@@ -94,6 +94,7 @@ window.deleteScheduleFromMeeting = deleteScheduleFromMeeting;
 window.openEditScheduleModalFromMeeting = openEditScheduleModalFromMeeting;
 window.toggleProjectRow = toggleProjectRow;
 window.createProjectFor = createProjectFor;
+window.createVersionFor = createVersionFor;
 window.batchGenerateAssessments = batchGenerateAssessments;
 window.openUnscheduledModal = openUnscheduledModal;
 window.switchUnscheduledDept = switchUnscheduledDept;
@@ -156,6 +157,7 @@ window.downloadTemplate = downloadTemplate;
 // ---- search.js ----
 window.doGlobalSearch = doGlobalSearch;
 window.closeSearchAndView = closeSearchAndView;
+window.viewAllSearchResults = viewAllSearchResults;
 
 // ---- renderers.js ----
 window.renderPagination = renderPagination;

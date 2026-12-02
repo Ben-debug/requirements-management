@@ -8,6 +8,8 @@ function getFilterParams() {
   // 分页下拉在 totalPages<=1 时不会渲染，此时回退到偏好值（含 URL 显式值）
   const pageSize = parseInt(document.getElementById('pagination-page-size')?.value) || resolvePreference('orders', 'pageSize');
   const params = { page: state.orderPage, pageSize: pageSize > 0 ? pageSize : 10 };
+  const kw = document.getElementById('filter-keyword')?.value.trim();
+  if (kw) params.keyword = kw;
   const dept = document.getElementById('filter-department')?.value;
   if (dept) params.department = dept;
   const df = document.getElementById('filter-date-from')?.value;
@@ -39,6 +41,29 @@ function fillMeetingFilterOptions(names) {
   if (current && Array.from(sel.options).some(o => o.value === current)) sel.value = current;
 }
 
+/** 查询汇总行：口径为全部筛选结果，不受分页与分组展示影响 */
+function renderOrdersSummary(r) {
+  const el = document.getElementById('orders-summary');
+  if (!el) return;
+  const s = r.summary || {};
+  const orders = s.orders ?? r.total ?? 0;
+  const points = s.points || 0;
+  const scheduled = s.scheduled || 0;
+  const projects = s.projects || 0;
+  const pct = points ? Math.min(100, Math.round(scheduled / points * 100)) : 0;
+  el.innerHTML = `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 14px;background:#fafafa;border-radius:8px;margin-bottom:12px;border:1px solid #e8e8e8">
+    <span style="font-weight:600;font-size:14px;color:#333">📊 汇总（全部筛选结果）</span>
+    <span style="font-size:13px;color:#666">需求单 <b>${orders}</b> 张</span>
+    <span style="font-size:13px;color:#666">需求点 <b>${points}</b></span>
+    <span style="font-size:13px;color:#1890ff">已排期 <b>${scheduled}</b></span>
+    <div style="flex:1;min-width:100px;height:8px;background:#f0f0f0;border-radius:4px;overflow:hidden">
+      <div style="height:100%;width:${pct}%;background:linear-gradient(90deg,#1890ff,#40a9ff);border-radius:4px;transition:width .3s"></div>
+    </div>
+    <span style="font-size:12px;color:#999;min-width:40px;text-align:right">${pct}%</span>
+    <span style="font-size:13px;color:#52c41a">📋 已立项 <b>${projects}</b></span>
+  </div>`;
+}
+
 // ---- 加载需求单列表 ----
 async function loadOrders() {
   try {
@@ -47,6 +72,7 @@ async function loadOrders() {
     const r = await api(`/api/orders?${qs}`);
     state.orders = r.items;
     document.getElementById('filter-result-info').textContent = r.total ? `共 ${r.total} 条` : '';
+    renderOrdersSummary(r);
 
     const tbody = document.querySelector('#orders-table tbody');
     if (!r.items.length) {
@@ -122,6 +148,7 @@ function onFilterChange() {
   loadOrders();
 }
 function resetFilters() {
+  document.getElementById('filter-keyword').value = '';
   document.getElementById('filter-department').value = '';
   document.getElementById('filter-date-from').value = '';
   document.getElementById('filter-date-to').value = '';

@@ -310,6 +310,43 @@ async function createProjectFor(selectId) {
   } catch (e) { showToast(e.message || '创建失败', 'error'); }
 }
 
+/** 新建上线版本：服务端做去重/近似判断；命中后确认使用现有或强制新建 */
+async function createVersionFor(selectId) {
+  const input = prompt('请输入新版本名称');
+  if (!input || !input.trim()) return;
+  const label = input.trim();
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  const pick = value => {
+    let opt = Array.from(sel.options).find(o => o.value === value);
+    if (!opt) { opt = document.createElement('option'); opt.value = value; opt.textContent = value; sel.appendChild(opt); }
+    sel.value = value;
+  };
+  const post = force => fetch('/api/config', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category: 'version', label, force })
+  }).then(r => r.json());
+  try {
+    const d = await post(false);
+    if (d.success) { pick(label); showToast('版本已创建', 'success'); return; }
+    if (d.code === 'EXACT') {
+      pick(d.data.existing);
+      showToast(`版本「${d.data.existing}」已存在，已为你选中`, 'info');
+      return;
+    }
+    if (d.code === 'SIMILAR') {
+      const existing = d.data.existing;
+      if (confirm(`检测到相近版本「${existing}」，是否直接使用该版本？\n取消则仍按「${label}」新建`)) {
+        pick(existing); showToast('已使用现有版本', 'success'); return;
+      }
+      const forced = await post(true);
+      if (!forced.success) throw new Error(forced.message || '创建失败');
+      pick(label); showToast('版本已创建', 'success'); return;
+    }
+    throw new Error(d.message || '创建失败');
+  } catch (e) { showToast(e.message || '创建失败', 'error'); }
+}
+
 // ---- 单条排期 ----
 async function showScheduleModal(pointId, orderId) {
   const [s, v, m, p] = await Promise.all([api('/api/config/system'), api('/api/config/version'), api('/api/meetings?include_fallback=1'), api('/api/config/project')]);

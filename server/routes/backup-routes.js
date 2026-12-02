@@ -8,6 +8,7 @@ const JSZip = require('jszip');
 const config = require('../config');
 const { getDatabase } = require('../database');
 const { wrap } = require('../middleware/error-handler');
+const { logApiError } = require('../utils');
 const { getBackupDir } = require('../paths');
 
 const BACKUP_NAME = /^backup-\d{8}-\d{6}$/;
@@ -96,6 +97,7 @@ module.exports = function (app) {
       fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
       res.json({ success: true, message: '备份已创建', data: manifest });
     } catch (err) {
+      logApiError(req, err, '备份失败');
       res.status(500).json({ success: false, message: '备份失败：' + err.message });
     }
   });

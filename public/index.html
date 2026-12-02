@@ -22,8 +22,8 @@
   </div>
   <div class="nav-tools">
     <div class="nav-search" id="nav-search-container">
-      <input type="text" id="global-search" placeholder="🔍 全局搜索编号/名称/提出人/需求点..." autocomplete="off">
-      <div id="global-search-results" class="search-dropdown"></div>
+      <input type="text" id="global-search" placeholder="🔍 全局搜索编号/名称/提出人/需求点..." autocomplete="off" role="combobox" aria-expanded="false" aria-controls="global-search-results" aria-autocomplete="list">
+      <div id="global-search-results" class="search-dropdown" role="listbox"></div>
     </div>
     <div class="nav-logout" onclick="logout()" title="退出登录">🚪 退出</div>
   </div>
@@ -52,6 +52,9 @@
   <!-- 一体化筛选栏（两行网格，全部条件常显） -->
   <div class="filter-bar">
     <div class="filter-row">
+      <label class="filter-field">关键词
+        <input type="text" id="filter-keyword" placeholder="编号/名称/提出人/需求点">
+      </label>
       <label class="filter-field">部门
         <select id="filter-department"><option value="">全部部门</option></select>
       </label>
@@ -108,6 +111,8 @@
       <span class="filter-tip">提示：默认不分组并分页显示；按部门分组时展示全部匹配行</span>
     </div>
   </div>
+
+  <div id="orders-summary"></div>
 
   <div class="table-container">
     <table id="orders-table"><thead><tr>
@@ -527,6 +532,33 @@
         <div id="backup-list"></div>
       </div>
     </div>
+    <div class="config-group">
+      <div class="config-group-header" onclick="toggleConfigGroup(this)">
+        <span class="title">🗃️ 源表查询（只读）</span>
+        <div><span id="db-inspect-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
+      </div>
+      <div class="config-group-body" id="config-body-db-inspect">
+        <p style="font-size:13px;color:#999;margin-bottom:12px">直接查看本系统 SQLite 数据库的底层数据表，用于数据核对与排障。<b>全程只读</b>：不提供 SQL 输入框，服务端按表/字段白名单查询，不会影响业务数据。</p>
+        <div class="filter-bar" style="margin-bottom:12px">
+          <div class="filter-row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+            <select id="db-inspect-table" class="form-control" style="min-width:160px" onchange="onDbInspectTableChange()"></select>
+            <input type="text" id="db-inspect-keyword" class="form-control" style="min-width:180px" placeholder="关键词（编号/名称/描述等）" onkeydown="if(event.key==='Enter')dbInspectQuery(1)">
+            <span id="db-inspect-date-label" style="font-size:12px;color:#999">日期范围</span>
+            <input type="date" id="db-inspect-date-from" class="form-control" title="起始日期（按所选表的主日期字段）">
+            <input type="date" id="db-inspect-date-to" class="form-control" title="结束日期（按所选表的主日期字段）">
+            <select id="db-inspect-page-size" class="form-control" style="width:100px" onchange="dbInspectQuery(1)">
+              <option value="20">20 行</option><option value="50" selected>50 行</option><option value="100">100 行</option><option value="200">200 行</option>
+            </select>
+            <button class="btn btn-primary btn-sm" onclick="dbInspectQuery(1)">🔍 查询</button>
+            <button class="btn btn-sm" onclick="dbInspectReset()">↻ 重置</button>
+            <button class="btn btn-export btn-sm" onclick="dbInspectExport()" title="导出当前筛选结果（最多 2000 行）">📥 导出 Excel</button>
+            <span id="db-inspect-status" style="font-size:13px;color:#999"></span>
+          </div>
+        </div>
+        <div id="db-inspect-result" class="table-container" style="max-height:520px;overflow:auto"><div style="padding:20px;text-align:center;color:#999">请选择数据表并点击「查询」</div></div>
+        <div id="db-inspect-pagination" class="pagination"></div>
+      </div>
+    </div>
     </div>
   </div>
 </div>
@@ -624,7 +656,12 @@
   <div class="modal-body">
     <div class="form-group"><label>CCB会议 <span class="required">*</span></label><select id="detail-schedule-meeting" class="form-control"></select></div>
     <div class="form-group"><label>涉及系统（可多选） <span class="required">*</span></label><div id="detail-schedule-systems" style="display:flex;flex-wrap:wrap;gap:4px;padding:8px;border:1px solid #d9d9d9;border-radius:6px;min-height:40px"></div></div>
-    <div class="form-group"><label>上线版本 <span class="required">*</span></label><select id="detail-schedule-version" class="form-control"></select></div>
+    <div class="form-group"><label>上线版本 <span class="required">*</span></label>
+      <div style="display:flex;gap:8px;align-items:center">
+        <select id="detail-schedule-version" class="form-control"></select>
+        <button type="button" class="btn btn-sm" onclick="createVersionFor('detail-schedule-version')" title="创建一个新版本并加入下拉框；重复或相近版本会给出提示">＋ 新建版本</button>
+      </div>
+    </div>
     <div class="form-group"><label><input type="checkbox" id="detail-schedule-is-project" onchange="toggleProjectRow('detail-schedule-is-project','detail-project-row')"> 已立项</label></div>
     <div class="form-group" id="detail-project-row" style="display:none">
       <label>项目名称</label>
@@ -689,7 +726,12 @@
   <div class="modal-body">
     <div class="form-group"><label>CCB会议</label><select id="edit-schedule-meeting" class="form-control"></select></div>
     <div class="form-group"><label>涉及系统（可多选） <span class="required">*</span></label><div id="edit-schedule-systems" style="display:flex;flex-wrap:wrap;gap:4px;padding:8px;border:1px solid #d9d9d9;border-radius:6px;min-height:40px"></div></div>
-    <div class="form-group"><label>上线版本 <span class="required">*</span></label><select id="edit-schedule-version" class="form-control"></select></div>
+    <div class="form-group"><label>上线版本 <span class="required">*</span></label>
+      <div style="display:flex;gap:8px;align-items:center">
+        <select id="edit-schedule-version" class="form-control"></select>
+        <button type="button" class="btn btn-sm" onclick="createVersionFor('edit-schedule-version')" title="创建一个新版本并加入下拉框；重复或相近版本会给出提示">＋ 新建版本</button>
+      </div>
+    </div>
     <div class="form-group"><label><input type="checkbox" id="edit-schedule-is-project" onchange="toggleProjectRow('edit-schedule-is-project','edit-project-row')"> 已立项</label></div>
     <div class="form-group" id="edit-project-row" style="display:none">
       <label>项目名称</label>
@@ -831,27 +873,27 @@
 
 <footer class="app-footer">
   <div class="footer-content">
-    <span>我的工作平台 v2.4.0</span>
+    <span>我的工作平台 v2.5.0</span>
     <span>创作者：Yu by AI</span>
-    <span>发布日期：2026-11-26</span>
+    <span>发布日期：2026-12-02</span>
   </div>
   <div class="footer-note">🔒 本地部署 · 数据仅存本机 · 不联网</div>
   <div class="security-notice">严禁处理涉密信息</div>
 </footer>
-<script src="/js/api.js?v=2.4.0"></script>
-<script src="/js/components.js?v=2.4.0"></script>
-<script src="/js/features/renderers.js?v=2.4.0"></script>
-<script src="/js/features/preferences.js?v=2.4.0"></script>
-<script src="/js/features/navigation.js?v=2.4.0"></script>
-<script src="/js/pages/config.js?v=2.4.0"></script>
-<script src="/js/pages/orders.js?v=2.4.0"></script>
-<script src="/js/pages/meetings.js?v=2.4.0"></script>
-<script src="/js/pages/schedules.js?v=2.4.0"></script>
-<script src="/js/pages/files.js?v=2.4.0"></script>
-<script src="/js/pages/specs.js?v=2.4.0"></script>
-<script src="/js/pages/ledgers.js?v=2.4.0"></script>
-<script src="/js/features/search.js?v=2.4.0"></script>
-<script src="/js/features/import-export.js?v=2.4.0"></script>
-<script src="/js/app.js?v=2.4.0"></script>
+<script src="/js/api.js?v=2.5.0"></script>
+<script src="/js/components.js?v=2.5.0"></script>
+<script src="/js/features/renderers.js?v=2.5.0"></script>
+<script src="/js/features/preferences.js?v=2.5.0"></script>
+<script src="/js/features/navigation.js?v=2.5.0"></script>
+<script src="/js/pages/config.js?v=2.5.0"></script>
+<script src="/js/pages/orders.js?v=2.5.0"></script>
+<script src="/js/pages/meetings.js?v=2.5.0"></script>
+<script src="/js/pages/schedules.js?v=2.5.0"></script>
+<script src="/js/pages/files.js?v=2.5.0"></script>
+<script src="/js/pages/specs.js?v=2.5.0"></script>
+<script src="/js/pages/ledgers.js?v=2.5.0"></script>
+<script src="/js/features/search.js?v=2.5.0"></script>
+<script src="/js/features/import-export.js?v=2.5.0"></script>
+<script src="/js/app.js?v=2.5.0"></script>
 </body>
 </html>

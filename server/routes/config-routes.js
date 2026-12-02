@@ -9,6 +9,7 @@ const { createUploadMiddleware, removeTempFile } = require('../middleware/upload
 const path = require('path');
 const fs = require('fs');
 const { wrap } = require('../middleware/error-handler');
+const { logApiError } = require('../utils');
 const { getRootDir, getConfigDir, getUploadBaseDir } = require('../paths');
 
 module.exports = function (app) {
@@ -167,11 +168,23 @@ module.exports = function (app) {
   }));
 
   app.post('/api/config', wrap((req, res) => {
-      const { category, label } = req.body;
+      const { category, label, force } = req.body;
       if (!category || !label) return res.status(400).json({ success: false, message: '不能为空' });
       if (category === 'auth') return res.status(400).json({ success: false, message: '访问口令请通过登录页或参数配置页修改' });
-      config.addItem(category, label);
-      res.json({ success: true });
+      const finalLabel = category === 'version' ? String(label).trim() : label;
+      if (category === 'version' && !force) {
+        const hit = config.findSimilarVersion(finalLabel);
+        if (hit) {
+          return res.status(hit.exact ? 400 : 409).json({
+            success: false,
+            code: hit.exact ? 'EXACT' : 'SIMILAR',
+            message: hit.exact ? `版本「${hit.label}」已存在` : `检测到相近版本「${hit.label}」`,
+            data: { existing: hit.label }
+          });
+        }
+      }
+      config.addItem(category, finalLabel);
+      res.json({ success: true, data: { label: finalLabel } });
   }));
 
   app.delete('/api/config/:category/:label', wrap((req, res) => {
@@ -214,6 +227,7 @@ module.exports = function (app) {
         })();
       } catch (err) {
         config.restore(snapshot);
+        logApiError(req, err, '改名失败，已回滚');
         return res.status(500).json({ success: false, message: '改名失败，已回滚：' + err.message });
       }
       const message = updateHistory
@@ -240,6 +254,7 @@ module.exports = function (app) {
       const templateDir = getTemplateDir();
       const destPath = path.join(templateDir, TEMPLATE_FILENAME);
       try { fs.copyFileSync(req.file.path, destPath); } catch (e) {
+        logApiError(req, e, '模板保存失败');
         return res.status(500).json({ success: false, message: '模板保存失败' });
       }
       res.json({ success: true, message: '模板上传成功' });

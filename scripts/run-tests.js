@@ -1005,7 +1005,9 @@ test('N. 品牌与文档查询 UI', '系统名称已全面改为我的工作平�
   const files = ['public/index.html', 'public/login.html', 'start.bat', 'server/index.js', 'CLAUDE.md'];
   for (const f of files) {
     const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
-    assert.ok(src.includes('我的工作平台'), f + ' 应包含新系统名');
+    // start.bat 必须是纯 ASCII（避免 cmd 解析 UTF-8 中文时截断命令），因此使用英文名
+    const name = f === 'start.bat' ? 'My Workspace' : '我的工作平台';
+    assert.ok(src.includes(name), f + ' 应包含新系统名: ' + name);
     assert.ok(!src.includes('需求单信息管理系统'), f + ' 不应残留旧系统名');
   }
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
@@ -1915,6 +1917,8 @@ test('AE. 搜索与遍历', '全局搜索限制 50 条并携带需求点', async
     const r = (await call('/api/search?keyword=' + encodeURIComponent(KEY))).json();
     assert.equal(r.success, true);
     assert.equal(r.data.length, 50, '搜索结果应限制为 50 条');
+    assert.equal(r.total, 55, '应返回全量匹配数');
+    assert.equal(r.truncated, true, '结果被截断时应给出标记');
     assert.ok(r.data.every(o => Array.isArray(o.matchedPoints)), '每条结果都应带需求点数组');
   } finally {
     db.prepare("DELETE FROM requirement_orders WHERE order_number LIKE 'SRCH%'").run();
@@ -2311,6 +2315,537 @@ test('AH. 兜底会议', '前端下拉与展示已接入兜底会议', () => {
   assert.ok(ord.includes('include_fallback=1'), '整批排期下拉应含兜底会议');
   assert.ok(comp.includes("name === '-' ? '-（未开会排期）'"), '缺少统一展示文案');
   assert.ok(ren.includes('formatMeetingLabel') && ord.includes('formatMeetingLabel'));
+});
+
+// ==================================================================
+// AI. 需求单查询汇总行
+// ==================================================================
+test('AI. 需求单汇总行', 'API 按全部筛选结果返回汇总，翻页不改变汇总', async () => {
+  const all = (await call('/api/orders?pageSize=1')).json();
+  assert.ok(all.summary, '应返回 summary');
+  for (const k of ['orders', 'points', 'scheduled', 'projects']) {
+    assert.ok(typeof all.summary[k] === 'number', '缺少汇总字段：' + k);
+  }
+  assert.equal(all.summary.orders, all.total, '汇总单数应与筛选总数一致');
+  const page2 = (await call('/api/orders?page=2&pageSize=1')).json();
+  assert.deepEqual(page2.summary, all.summary, '翻页不应改变汇总');
+
+  const dept = (await call('/api/orders?department=' + encodeURIComponent('清算部'))).json();
+  assert.equal(dept.summary.orders, dept.total);
+  assert.ok(dept.summary.points >= 2, '清算部应有需求点');
+  const none = (await call('/api/orders?keyword=' + encodeURIComponent('ZZZ不存在ZZZ'))).json();
+  assert.equal(none.total, 0);
+  assert.equal(none.summary.orders, 0);
+  assert.equal(none.summary.points, 0);
+});
+
+test('AI. 需求单汇总行', '汇总行已接入查询页面并展示各项指标', () => {
+  const page = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'orders.js'), 'utf8');
+  assert.ok(page.includes('id="orders-summary"'), '缺少汇总行容器');
+  assert.ok(src.includes('renderOrdersSummary(r)'), 'loadOrders 应渲染汇总行');
+
+  const vm = require('vm');
+  let out = '';
+  const el = { set innerHTML(v) { out = v; }, get innerHTML() { return out; } };
+  const ctx = { document: { getElementById: id => id === 'orders-summary' ? el : null } };
+  vm.runInNewContext(src, ctx);
+  ctx.renderOrdersSummary({ total: 3, summary: { orders: 3, points: 9, scheduled: 6, projects: 2 } });
+  assert.match(out, /汇总（全部筛选结果）/);
+  assert.match(out, /需求单 <b>3<\/b> 张/);
+  assert.match(out, /需求点 <b>9<\/b>/);
+  assert.match(out, /已排期 <b>6<\/b>/);
+  assert.match(out, />67%<\/span>/);
+  assert.match(out, /已立项 <b>2<\/b>/);
+});
+
+// ==================================================================
+// AJ. 新建上线版本去重
+// ==================================================================
+test('AJ. 版本新建去重', '格式归一后的重复版本被拦截并指向现有项', async () => {
+  const label = '去重测试v1';
+  const created = await call('/api/config', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ category: 'version', label }) });
+  assert.equal(created.json().success, true);
+
+  const dup = await call('/api/config', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ category: 'version', label: ' 去重测试V1 ' }) });
+  assert.equal(dup.status, 400);
+  assert.equal(dup.json().code, 'EXACT');
+  assert.equal(dup.json().data.existing, label);
+
+  const fullWidth = await call('/api/config', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ category: 'version', label: '去重测试Ｖ１' }) });
+  assert.equal(fullWidth.json().code, 'EXACT', '全角数字/字母应归一后命中重复');
+});
+
+test('AJ. 版本新建去重', '旧别名命中返回 SIMILAR，force 可强制新建', async () => {
+  const oldName = '别名测试版本甲', newName = '别名测试版本乙';
+  await call('/api/config', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ category: 'version', label: oldName }) });
+  const renamed = await call('/api/config/version/' + encodeURIComponent(oldName), {
+    method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ label: newName })
+  });
+  assert.equal(renamed.json().success, true);
+
+  const similar = await call('/api/config', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ category: 'version', label: oldName }) });
+  assert.equal(similar.status, 409);
+  assert.equal(similar.json().code, 'SIMILAR');
+  assert.equal(similar.json().data.existing, newName);
+
+  const forced = await call('/api/config', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ category: 'version', label: oldName, force: true }) });
+  assert.equal(forced.json().success, true, '用户坚持新建时应允许强制创建');
+  assert.ok((await call('/api/config/version')).json().data.includes(oldName));
+});
+
+test('AJ. 版本新建去重', '排期弹窗提供新建版本入口，确认后使用现有版本', async () => {
+  const page = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  assert.ok(page.includes("createVersionFor('detail-schedule-version')"), '单条排期缺少新建版本按钮');
+  assert.ok(page.includes("createVersionFor('edit-schedule-version')"), '修改排期缺少新建版本按钮');
+
+  const vm = require('vm');
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'schedules.js'), 'utf8');
+  const run = async (reply, confirmResult) => {
+    let toasts = [];
+    const opts = [{ value: 'v1', textContent: 'v1' }];
+    const sel = { value: 'v1', options: opts, appendChild(o) { opts.push(o); } };
+    const calls = [];
+    const ctx = {
+      document: {
+        getElementById: id => id === 'detail-schedule-version' ? sel : null,
+        createElement: () => ({ value: '', textContent: '' })
+      },
+      prompt: () => ' V1 ',
+      confirm: () => confirmResult,
+      showToast: (m, t) => toasts.push([m, t]),
+      fetch: async (url, init) => {
+        calls.push(JSON.parse(init.body));
+        return { json: async () => reply(JSON.parse(init.body)) };
+      }
+    };
+    vm.runInNewContext(src, ctx);
+    await ctx.createVersionFor('detail-schedule-version');
+    return { sel, toasts, calls };
+  };
+
+  const exact = await run(b => b.force ? { success: true } : { success: false, code: 'EXACT', message: '重复', data: { existing: 'v1' } }, true);
+  assert.equal(exact.sel.value, 'v1', '完全重复应选中现有版本');
+  assert.ok(exact.toasts.some(t => t[0].includes('已存在')));
+  assert.equal(exact.calls.length, 1, '完全重复不应发起强制创建');
+
+  const similar = await run(b => b.force ? { success: true } : { success: false, code: 'SIMILAR', message: '相近', data: { existing: 'v1' } }, true);
+  assert.equal(similar.sel.value, 'v1', '确认后应使用现有版本');
+  assert.ok(similar.toasts.some(t => t[0].includes('已使用现有版本')));
+
+  const forced = await run(b => b.force ? { success: true } : { success: false, code: 'SIMILAR', message: '相近', data: { existing: 'v1' } }, false);
+  assert.equal(forced.calls.length, 2, '取消后应强制新建');
+  assert.equal(forced.sel.value, 'V1');
+  assert.equal(forced.sel.options.length, 2, '新版本应加入下拉框');
+});
+
+// ==================================================================
+// AK. 全局搜索 P0 修复
+// ==================================================================
+const SEARCH_P0_KEY = '搜索P0唯一词ABCDE';
+
+test('AK. 全局搜索P0', '仅回传命中需求点，并给出总条数与截断标记', async () => {
+  const o = await call('/api/orders', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ order_number: 'P01', name: '搜索P0测试单' }) });
+  assert.equal(o.json().success, true);
+  const oid = o.json().data.id;
+  const p1 = await call('/api/orders/' + oid + '/points', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ description: SEARCH_P0_KEY + ' 命中点' }) });
+  await call('/api/orders/' + oid + '/points', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ description: '无关的另一个需求点' }) });
+
+  const r = (await call('/api/search?keyword=' + encodeURIComponent(SEARCH_P0_KEY))).json();
+  const hit = r.data.find(x => x.id === oid);
+  assert.ok(hit, '应命中该需求单');
+  assert.equal(hit.pointCount, 2, '应保留该单需求点总数');
+  assert.equal(hit.matchedPoints.length, 1, '只应回传命中的需求点');
+  assert.equal(hit.matchedPoints[0].id, p1.json().data.id);
+  assert.equal(r.total, 1);
+  assert.equal(r.truncated, false, '未截断时不应给出截断标记');
+});
+
+test('AK. 全局搜索P0', '需求单查询与导出按相同关键词范围筛选', async () => {
+  const list = (await call('/api/orders?keyword=' + encodeURIComponent(SEARCH_P0_KEY))).json();
+  assert.ok(list.items.some(o => o.order_number === 'P01'), '关键词应能命中需求点描述');
+  assert.equal((await call('/api/export/filtered?keyword=' + encodeURIComponent(SEARCH_P0_KEY))).status, 200);
+  const page = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const orders = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'orders.js'), 'utf8');
+  assert.ok(page.includes('id="filter-keyword"'), '查询页应有关键词输入框');
+  assert.ok(orders.includes('params.keyword = kw'), '查询参数应带上关键词');
+});
+
+test('AK. 全局搜索P0', '过期响应不会覆盖最新搜索结果', async () => {
+  const vm = require('vm');
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'search.js'), 'utf8');
+  let html = '';
+  const results = {
+    set innerHTML(v) { html = v; }, get innerHTML() { return html; },
+    classList: { toggle() {} }, querySelectorAll: () => []
+  };
+  const input = { setAttribute() {}, value: '' };
+  const resolvers = [];
+  const ctx = {
+    document: { addEventListener() {}, getElementById: id => id === 'global-search' ? input : (id === 'global-search-results' ? results : null) },
+    AbortController: class { constructor() { this.signal = {}; } abort() {} },
+    api: () => new Promise(res => resolvers.push(res)),
+    esc: s => String(s == null ? '' : s),
+    setTimeout, clearTimeout
+  };
+  vm.runInNewContext(src, ctx);
+  const oldP = ctx.doGlobalSearch('旧词');
+  const newP = ctx.doGlobalSearch('新词');
+  assert.equal(resolvers.length, 2);
+  const makeData = num => ({ success: true, data: [{ order_number: num, name: num, department: '', matchedPoints: [], pointCount: 0 }], total: 1, truncated: false });
+  resolvers[1](makeData('NEW01'));
+  await newP;
+  resolvers[0](makeData('OLD01'));
+  await oldP;
+  assert.match(html, /NEW01/);
+  assert.doesNotMatch(html, /OLD01/, '过期请求不应覆盖最新结果');
+});
+
+test('AK. 全局搜索P0', '键盘导航可用，截断时提供查看全部结果入口', async () => {
+  const vm = require('vm');
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'search.js'), 'utf8');
+  const page = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  assert.ok(page.includes('role="combobox"') && page.includes('aria-expanded="false"'), '搜索框应有 combobox ARIA');
+  assert.ok(page.includes('role="listbox"'), '结果容器应有 listbox 角色');
+
+  const makeItem = () => {
+    const item = { active: false, clicked: false, attrs: {}, scrollIntoView() {} };
+    item.classList = { toggle: (c, on) => { if (c === 'active') item.active = on; } };
+    item.setAttribute = (k, v) => { item.attrs[k] = v; };
+    item.click = () => { item.clicked = true; };
+    return item;
+  };
+  const items = [makeItem(), makeItem()];
+  let html = '', keyHandler = null, domReady = null, applied = false, nav = '', keywordValue = '';
+  const results = {
+    set innerHTML(v) { html = v; }, get innerHTML() { return html; },
+    classList: { toggle() {} }, querySelectorAll: () => items
+  };
+  const input = { value: SEARCH_P0_KEY, setAttribute() {}, addEventListener: (ev, fn) => { if (ev === 'keydown') keyHandler = fn; } };
+  const ctx = {
+    document: {
+      addEventListener: (ev, fn) => { if (ev === 'DOMContentLoaded') domReady = fn; },
+      getElementById: id => {
+        if (id === 'global-search') return input;
+        if (id === 'global-search-results') return results;
+        if (id === 'filter-keyword') return { set value(v) { keywordValue = v; }, get value() { return keywordValue; } };
+        return null;
+      }
+    },
+    AbortController: class { constructor() { this.signal = {}; } abort() {} },
+    api: async () => ({ success: true, data: [{ order_number: 'P01', name: '搜索P0测试单', department: '', matchedPoints: [], pointCount: 2 }], total: 99, truncated: true }),
+    esc: s => String(s == null ? '' : s),
+    navigate: p => { nav = p; }, applyFilters: () => { applied = true; }, state: { orderPage: 5 },
+    setTimeout, clearTimeout
+  };
+  vm.runInNewContext(src, ctx);
+  domReady();
+  await ctx.doGlobalSearch(SEARCH_P0_KEY);
+  assert.match(html, /查看全部结果/);
+  assert.match(html, /共 99 条/);
+
+  keyHandler({ key: 'ArrowDown', preventDefault() {} });
+  assert.equal(items[0].active, true);
+  assert.equal(items[0].attrs['aria-selected'], 'true');
+  keyHandler({ key: 'ArrowDown', preventDefault() {} });
+  assert.equal(items[1].active, true);
+  keyHandler({ key: 'Enter', preventDefault() {} });
+  assert.equal(items[1].clicked, true, '回车应激活高亮项');
+
+  ctx.viewAllSearchResults();
+  assert.equal(nav, 'orders');
+  assert.equal(keywordValue, SEARCH_P0_KEY, '应把关键词带入需求单查询');
+  assert.equal(ctx.state.orderPage, 1);
+  assert.equal(applied, true);
+});
+
+// ==================================================================
+// AM. 首屏启动优化
+// ==================================================================
+test('AM. 首屏启动优化', '列表请求不等待导航配置，配置返回后再应用显隐', async () => {
+  const vm = require('vm');
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'navigation.js'), 'utf8');
+  let navResolve = null;
+  const calls = [];
+  const navItems = [
+    { dataset: { page: 'orders' }, style: {} },
+    { dataset: { page: 'ledgers' }, style: {} }
+  ];
+  const el = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, querySelectorAll: () => [], querySelector: () => null });
+  const handlers = [];
+  const ctx = {
+    document: {
+      addEventListener: (ev, fn) => { if (ev === 'DOMContentLoaded') handlers.push(fn); },
+      querySelectorAll: sel => sel === '.nav-item[data-page]' ? navItems : [],
+      querySelector: () => el(),
+      getElementById: () => el()
+    },
+    location: { hash: '#orders' },
+    window: { addEventListener() {} },
+    state: { currentPage: 'orders', orderPage: 1 },
+    api: url => {
+      calls.push(url);
+      if (url.indexOf('nav-modules') !== -1) return new Promise(res => { navResolve = res; });
+      return Promise.resolve({ success: true, data: [] });
+    },
+    initPreferences: () => calls.push('initPreferences'),
+    loadDropdowns: () => calls.push('loadDropdowns'),
+    loadOrders: () => calls.push('loadOrders'),
+    showToast: () => {},
+    setTimeout
+  };
+  vm.runInNewContext(src, ctx);
+  handlers[0]();
+  assert.ok(calls.includes('loadOrders'), '首屏应立即触发列表加载');
+  assert.ok(navResolve, '导航配置请求应已并行发出');
+  assert.equal(navItems[0].style.display, undefined, '配置未到达前不应改动导航显隐');
+
+  navResolve({ success: true, data: ['orders', 'config'] });
+  await new Promise(r => setImmediate(r));
+  assert.equal(navItems[0].style.display, '', '配置到达后可见模块应显示');
+  assert.equal(navItems[1].style.display, 'none', '配置到达后隐藏模块应隐藏');
+});
+
+test('AM. 首屏启动优化', '静态资源启用长缓存与 ETag，版本号仍承担缓存失效', () => {
+  const server = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
+  assert.match(server, /express\.static\([^\n]*maxAge:\s*'1h'/);
+  assert.match(server, /etag:\s*true/);
+  assert.doesNotMatch(server, /etag:\s*false/);
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  assert.ok((html.match(/\?v=\d+\.\d+\.\d+/g) || []).length >= 15, '静态资源应保留版本号缓存参数');
+});
+
+// ==================================================================
+// AN. 只读源表查询
+// ==================================================================
+test('AN. 只读源表查询', '表结构接口列出 9 张白名单表，未登录返回 401', async () => {
+  assert.equal((await call('/api/db/tables', { auth: null })).status, 401);
+  const d = (await call('/api/db/tables')).json();
+  assert.equal(d.success, true);
+  assert.equal(d.data.length, 9);
+  const orders = d.data.find(t => t.name === 'requirement_orders');
+  assert.equal(orders.label, '需求单');
+  assert.ok(orders.columns.some(c => c.name === 'order_number' && c.label === '需求单编号'));
+  assert.ok(!d.data.some(t => t.name === 'auth'), '配置文件中的口令不在数据库白名单内');
+});
+
+test('AN. 只读源表查询', '未知表与注入式表名一律返回 400', async () => {
+  for (const table of ['no_such_table', 'requirement_orders; DROP TABLE requirement_orders']) {
+    const r = await call('/api/db/query?table=' + encodeURIComponent(table));
+    assert.equal(r.status, 400, '非法表名应被拒绝: ' + table);
+    assert.equal(r.json().success, false);
+  }
+  const d = (await call('/api/db/query?table=requirement_orders&page_size=1')).json();
+  assert.equal(d.success, true, '业务表仍可正常查询');
+});
+
+test('AN. 只读源表查询', '分页正确且每页条数上限夹取为 200', async () => {
+  const d = (await call('/api/db/query?table=requirement_orders&page=1&page_size=999')).json();
+  assert.equal(d.data.pageSize, 200);
+  assert.ok(d.data.total >= 1);
+  assert.equal(d.data.totalPages, Math.ceil(d.data.total / 200));
+  const p2 = (await call('/api/db/query?table=requirement_orders&page=2&page_size=200')).json();
+  assert.equal(p2.data.page, 2);
+  if (d.data.total > 200) assert.ok(p2.data.items.length > 0);
+});
+
+test('AN. 只读源表查询', '关键词参数化绑定，注入串按字面值匹配', async () => {
+  const injection = "' OR 1=1 --";
+  const d = (await call('/api/db/query?table=requirement_orders&keyword=' + encodeURIComponent(injection))).json();
+  assert.equal(d.data.total, 0, '注入串不应命中全部记录');
+  const hit = (await call('/api/db/query?table=requirement_orders&keyword=T01')).json();
+  assert.ok(hit.data.items.some(r => r.order_number === 'T01'), '正常关键词应命中测试需求单');
+});
+
+test('AN. 只读源表查询', '检视连接为只读，拒绝任何写入', () => {
+  const { openReadonlyDatabase } = require('../server/database.js');
+  const ro = openReadonlyDatabase();
+  assert.ok(ro, '测试库文件应存在');
+  assert.throws(() => ro.prepare("INSERT INTO upgrade_logs (version,title) VALUES ('x','y')").run(), /readonly/i);
+  ro.close();
+});
+
+test('AN. 只读源表查询', '导出返回 xlsx 附件，表头为中文且只含筛选结果', async () => {
+  const r = await fetch(BASE + '/api/db/export?table=requirement_orders&keyword=' + encodeURIComponent('T01'), {
+    headers: { Authorization: AUTH }
+  });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type') || '', /spreadsheet|octet-stream/);
+  assert.match(r.headers.get('content-disposition') || '', /^attachment/);
+  const wb = xlsx.read(Buffer.from(await r.arrayBuffer()), { type: 'buffer' });
+  const rows = xlsx.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+  assert.ok(rows.length >= 1 && rows.length <= 2000);
+  assert.ok(rows.every(row => String(row['需求单编号'] || '').includes('T01')));
+});
+
+test('AN. 只读源表查询', '前端已接入只读查询区块且不提供 SQL 输入框', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'config.js'), 'utf8');
+  assert.match(html, /id="config-body-db-inspect"/);
+  assert.match(html, /id="db-inspect-table"/);
+  assert.match(js, /function dbInspectQuery\(/);
+  assert.match(js, /loadDbInspectTables\(\)/);
+  assert.doesNotMatch(html, /id="db-inspect-sql"/, '不应提供 SQL 输入框');
+});
+
+// ==================================================================
+// AO. 错误日志
+// ==================================================================
+test('AO. 错误日志', 'logApiError 输出方法/路径/错误摘要，不泄露查询串与敏感信息', () => {
+  const { logApiError } = require('../server/utils.js');
+  const orig = console.error;
+  const lines = [];
+  console.error = (...args) => lines.push(args.join(' '));
+  try {
+    logApiError(
+      { method: 'POST', originalUrl: '/api/backup?token=secret&password=demo' },
+      new Error('磁盘已满'), '备份失败'
+    );
+  } finally { console.error = orig; }
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /POST \/api\/backup 备份失败: 磁盘已满/);
+  assert.doesNotMatch(lines[0], /token|secret|password|demo/, '不得输出查询串或凭据');
+});
+
+test('AO. 错误日志', 'logApiError 在无请求对象与无错误对象时仍可用', () => {
+  const { logApiError } = require('../server/utils.js');
+  const orig = console.error;
+  const lines = [];
+  console.error = (...args) => lines.push(args.join(' '));
+  try { logApiError(null, null, '测试'); } finally { console.error = orig; }
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /API  测试: 未知错误/);
+});
+
+test('AO. 错误日志', '所有 500 响应分支均带有错误日志调用', () => {
+  const dir = path.join(ROOT, 'server', 'routes');
+  for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.js'))) {
+    const lines = fs.readFileSync(path.join(dir, f), 'utf8').split('\n');
+    lines.forEach((line, i) => {
+      if (!line.includes('status(500)')) return;
+      const window = lines.slice(Math.max(0, i - 8), i).join('\n');
+      assert.ok(/logApiError\(|console\.error\(/.test(window), `${f}:${i + 1} 的 500 分支缺少错误日志`);
+    });
+  }
+});
+
+// ==================================================================
+// AP. 启动脚本与图标
+// ==================================================================
+test('AP. 启动脚本与图标', 'start.bat 的所有失败路径都保留窗口并显示错误', () => {
+  const bat = fs.readFileSync(path.join(ROOT, 'start.bat'), 'utf8');
+  assert.match(bat, /where node/, '应预检 Node.js');
+  assert.match(bat, /if not exist "server\\index\.js"/, '应预检入口文件');
+  assert.match(bat, /:show_error/, '应有统一错误展示子程序');
+  assert.match(bat, /:fail/, '应有统一失败出口');
+  assert.match(bat, /set "EXITCODE=!ERRORLEVEL!"/, '应捕获 node 退出码');
+  assert.match(bat, /node server\\index\.js/, '应以安装目录内的入口启动');
+  const pauses = (bat.match(/^pause$/gm) || []).length;
+  assert.ok(pauses >= 2, '正常退出与失败退出都应 pause，避免窗口一闪而过');
+});
+
+test('AP. 启动脚本与图标', 'app.ico 是包含多种尺寸的有效图标文件', () => {
+  const ico = fs.readFileSync(path.join(ROOT, 'app.ico'));
+  assert.equal(ico.readUInt16LE(0), 0, 'ICO 保留字段应为 0');
+  assert.equal(ico.readUInt16LE(2), 1, 'ICO 类型应为 1');
+  assert.ok(ico.readUInt16LE(4) >= 4, '应至少包含 4 种尺寸');
+});
+
+test('AP. 启动脚本与图标', '快捷方式脚本使用 cmd /K 保持窗口并绑定图标', () => {
+  const ps = fs.readFileSync(path.join(ROOT, 'scripts', 'create-shortcut.ps1'), 'utf8');
+  assert.match(ps, /WScript\.Shell/);
+  assert.match(ps, /cmd\.exe/);
+  assert.ok(ps.indexOf('/K ""') !== -1, '必须用 cmd /K，窗口才不会自动关闭');
+  assert.match(ps, /IconLocation/);
+  assert.match(ps, /app\.ico/);
+});
+
+// ==================================================================
+// AQ. 升级脚本目录守卫
+// ==================================================================
+test('AQ. 升级脚本目录守卫', 'upgrade.bat 拒绝在升级包目录自复制，且部署后校验结果', () => {
+  const batPath = path.join(ROOT, 'Release', 'upgrade-v2.5.0', 'upgrade.bat');
+  if (!fs.existsSync(batPath)) return;  // 发布包可能不在源码工作区
+  const bat = fs.readFileSync(batPath, 'utf8');
+  assert.match(bat, /if not exist "%D%\\public\\js\\app\.js" goto :not_install/, '必须校验真实安装目录');
+  assert.doesNotMatch(bat, /if not exist "%D%\\data\\config\.json"/, '不得强制要求 data\\config.json（自定义 data_dir 会移走它）');
+  assert.match(bat, /:not_install/, '错误目录应有独立失败出口');
+  assert.match(bat, /if not exist "%D%\\server\\routes\\db-inspect\.js" goto :deploy_failed/, '部署后应校验新文件');
+  assert.match(bat, /findstr \/C:"config-body-db-inspect"/, '应校验新 UI 已部署');
+});
+
+test('AQ. 升级脚本目录守卫', 'start.bat 与 upgrade.bat 为纯 ASCII + CRLF，避免 cmd 解析错位', () => {
+  for (const rel of ['start.bat', path.join('Release', 'upgrade-v2.5.0', 'upgrade.bat')]) {
+    const p = path.join(ROOT, rel);
+    if (!fs.existsSync(p)) continue;
+    const b = fs.readFileSync(p);
+    assert.ok(b.every(x => x < 128), rel + ' 含非 ASCII 字节，cmd 会把命令行截断（如 WORKSPACE -> ORKSPACE）');
+    assert.equal(b.toString('binary').replace(/[^\r\n]/g, '').length,
+      (b.toString('binary').match(/\r\n/g) || []).length * 2, rel + ' 必须使用 CRLF 换行');
+  }
+});
+
+test('AQ. 升级脚本目录守卫', '升级手册包含看不到入口的排查说明', () => {
+  const docPath = path.join(ROOT, 'Release', 'upgrade-v2.5.0', 'UPGRADE_v2.5.0.md');
+  if (!fs.existsSync(docPath)) return;
+  const doc = fs.readFileSync(docPath, 'utf8');
+  assert.match(doc, /看不到入口/);
+  assert.match(doc, /默认折叠/);
+  assert.match(doc, /Ctrl\+F5/);
+  assert.match(doc, /upgrade\.bat "C:\\path\\to\\app"/);
+  assert.match(doc, /xcopy \/E \/Y/, '应提供整包复制的省事方案');
+});
+
+// ==================================================================
+// AR. 自定义数据目录引导
+// ==================================================================
+test('AR. 自定义数据目录引导', '引导记录写入安装目录根且被启动流程使用', () => {
+  const cfg = fs.readFileSync(path.join(ROOT, 'server', 'config.js'), 'utf8');
+  assert.match(cfg, /data-location\.txt/);
+  assert.match(cfg, /if \(name === 'data_dir'\) setBootstrapDataDir\(value\)/);
+  const idx = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
+  assert.match(idx, /config\.getBootstrapDataDir\(\)/);
+  assert.match(idx, /config\.setBootstrapDataDir\(customDataDir\)/);
+});
+
+test('AR. 自定义数据目录引导', '默认 config 丢失时可从 data-location.txt 找回自定义目录与口令', () => {
+  const config = require('../server/config.js');
+  const origDir = path.dirname(config.getConfigPath());
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'reqmgr-bootstrap-'));
+  const customDir = path.join(tmp, 'custom');
+  fs.mkdirSync(customDir);
+  fs.writeFileSync(path.join(customDir, 'config.json'), JSON.stringify({
+    paths: { data_dir: customDir }, auth: { password: 'recovered-pass' }
+  }), 'utf8');
+  const pointer = path.join(tmp, 'data-location.txt');
+  fs.writeFileSync(pointer, customDir, 'utf8');
+
+  const oldEnv = process.env.REQMGR_BOOTSTRAP_FILE;
+  process.env.REQMGR_BOOTSTRAP_FILE = pointer;
+  try {
+    assert.equal(config.getBootstrapDataDir(), customDir);
+    const emptyDir = path.join(tmp, 'empty');
+    fs.mkdirSync(emptyDir);
+    config.setConfigDir(emptyDir);
+    assert.equal(config.getPath('data_dir'), '', '默认配置里没有自定义路径');
+    const recovered = config.getBootstrapDataDir();
+    config.setConfigDir(recovered);
+    assert.equal(config.getAuthPassword(), 'recovered-pass', '应找回自定义目录里的口令');
+  } finally {
+    config.setConfigDir(origDir);
+    if (oldEnv === undefined) delete process.env.REQMGR_BOOTSTRAP_FILE;
+    else process.env.REQMGR_BOOTSTRAP_FILE = oldEnv;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 // ------------------------------------------------------------------

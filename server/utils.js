@@ -195,6 +195,18 @@ function htmlEscape(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+/**
+ * 把服务端错误打到 start.bat 启动窗口。
+ * 只记录方法、无查询串的路径与错误摘要；不记录请求体、口令或令牌。
+ */
+function logApiError(req, err, label) {
+  const method = (req && req.method) || 'API';
+  const url = String((req && (req.originalUrl || req.url)) || '').split('?')[0];
+  const time = new Date().toLocaleString('zh-CN', { hour12: false });
+  const msg = err && err.message ? err.message : String(err || '未知错误');
+  console.error(`[${time}] ${method} ${url} ${label}: ${msg}`);
+}
+
 function infoPage(title, bodyHtml) {
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${htmlEscape(title)}</title>
 <style>body{margin:0;background:#f5f7fa;font:14px/1.6 -apple-system,"Microsoft YaHei",Arial,sans-serif;color:#333;display:flex;justify-content:center;padding:60px 20px}
@@ -236,5 +248,5 @@ function handleFileOpen(req, res, filePath, fileName) {
 module.exports = {
   pad2, normalizeDate, paginate, walkDir, walkDirAsync, uniqueFilePath, encodeName,
   PREVIEW_MIME, sendFileInline, isLocalClient, defaultAllowedRoots,
-  revealInFolder, htmlEscape, sendFileMissing, handleFileOpen
+  revealInFolder, htmlEscape, logApiError, sendFileMissing, handleFileOpen
 };

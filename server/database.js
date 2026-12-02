@@ -54,13 +54,17 @@ function reopenDatabase(newDir) {
   getDatabase();
 }
 
+function getDatabasePath() {
+  return path.join(getDataDir(), 'requirements.db');
+}
+
 function getDatabase() {
   if (!db) {
     const dataDir = getDataDir();
     if (!fs.existsSync(dataDir)) {
       fs.mkdirSync(dataDir, { recursive: true });
     }
-    db = new Database(path.join(dataDir, 'requirements.db'));
+    db = new Database(getDatabasePath());
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
     initDatabase(db);
@@ -68,4 +72,11 @@ function getDatabase() {
   return db;
 }
 
-module.exports = { getDatabase, initDataDir, reopenDatabase };
+/** 打开独立只读连接：用于源表检视，杜绝误写。文件不存在时返回 null。 */
+function openReadonlyDatabase() {
+  const dbPath = getDatabasePath();
+  if (!fs.existsSync(dbPath)) return null;
+  return new Database(dbPath, { readonly: true, fileMustExist: true });
+}
+
+module.exports = { getDatabase, getDatabasePath, openReadonlyDatabase, initDataDir, reopenDatabase };

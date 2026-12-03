@@ -12,7 +12,7 @@
 // 全局状态
 // ============================================================
 const state = {
-  currentPage: 'dashboard', dashboardPeriod: 'year', dashboardData: null,
+  currentPage: 'dashboard', dashboardPeriod: 'year', dashboardData: null, dashboardRange: null,
   orders: [], currentOrder: null, meetings: [],
   editingOrderId: null, editingPointId: null, editingMeetingId: null, editingScheduleId: null,
   orderPage: 1, schedulePage: 1, specPage: 1,
@@ -34,6 +34,8 @@ window.openDrilldown = openDrilldown;
 window.loadDrilldown = loadDrilldown;
 window.gotoDrilldownPage = gotoDrilldownPage;
 window.exportDrilldown = exportDrilldown;
+window.openCustomRangeModal = openCustomRangeModal;
+window.confirmCustomRange = confirmCustomRange;
 
 // ---- api.js ----
 window.logout = logout;

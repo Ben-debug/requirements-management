@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>我的工作平台</title>
-<link rel="stylesheet" href="/css/style.css?v=2.8.0">
+<link rel="stylesheet" href="/css/style.css?v=2.8.1">
 </head>
 <body>
 <div id="toast-container" class="toast-container"></div>
@@ -46,8 +46,9 @@
       <button class="dash-period-btn" data-period="all" onclick="setDashboardPeriod('all')">全部</button>
     </div>
     <span id="dash-range" class="dash-range"></span>
+    <button class="btn btn-sm dash-custom-btn" data-period="custom" onclick="openCustomRangeModal()" title="按起止日期自定义统计范围">自定义</button>
     <button class="btn btn-sm btn-export" onclick="exportDashboard()" title="导出当前周期全部图表数据">📥 导出概览</button>
-    <span class="dash-note">点击图表可下钻查看明细。口径：按需求单提出日期统计受理；已排期指本期受理单中已有排期记录的需求单。需规文档按版本统计，不受周期过滤。</span>
+    <span class="dash-note">点击图表可下钻查看明细。口径：按需求单提出日期统计受理；已排期指本期受理单中已有排期记录的需求单（含部分排期）；需规文档按版本统计，不受周期过滤。</span>
   </div>
 
   <div id="dash-kpis" class="kpi-grid">
@@ -56,35 +57,46 @@
 
   <div id="dash-empty" class="empty-state" style="display:none">
     <div class="icon">📊</div><p>当前周期暂无数据</p>
-    <p style="font-size:12px;color:#999;margin-top:4px">可切换「本年度 / 全部」查看其它周期</p>
+    <p style="font-size:12px;color:#999;margin-top:4px">可切换「本年度 / 本月 / 全部 / 自定义」查看其它周期</p>
   </div>
 
-  <div class="dash-grid">
-    <section class="dash-card span2">
-      <h3>🏢 部门需求受理与排期</h3>
-      <div id="chart-department" class="dash-chart"><div class="loading">加载中...</div></div>
-    </section>
-    <section class="dash-card span2">
-      <h3>📈 月度受理趋势（已排期对比）</h3>
-      <div id="chart-trend" class="dash-chart"><div class="loading">加载中...</div></div>
-    </section>
-    <section class="dash-card">
-      <h3>📋 需规文档 · 按版本</h3>
-      <div id="chart-spec" class="dash-chart"><div class="loading">加载中...</div></div>
-    </section>
-    <section class="dash-card">
-      <h3>⚙️ 涉及系统 Top 8</h3>
-      <div id="chart-systems" class="dash-chart"><div class="loading">加载中...</div></div>
-    </section>
-    <section class="dash-card">
-      <h3>🎯 排期与立项覆盖</h3>
-      <div id="chart-coverage" class="dash-chart"><div class="loading">加载中...</div></div>
-    </section>
-    <section class="dash-card">
-      <h3>🏷️ 工作流阶段分布</h3>
-      <p class="chart-hint">已排期含部分排期；同一需求单按已达最高阶段归类</p>
-      <div id="chart-status" class="dash-chart"><div class="loading">加载中...</div></div>
-    </section>
+  <div id="dash-sections">
+    <h3 class="dash-section-title">📥 需求受理与排期</h3>
+    <div class="dash-grid dash-grid--one">
+      <section class="dash-card">
+        <h3>🏢 部门需求受理与排期</h3>
+        <div id="chart-department" class="dash-chart"><div class="loading">加载中...</div></div>
+      </section>
+      <section class="dash-card">
+        <h3>📈 月度受理趋势（已排期对比）</h3>
+        <div id="chart-trend" class="dash-chart"><div class="loading">加载中...</div></div>
+      </section>
+    </div>
+
+    <h3 class="dash-section-title">🔁 工作流与覆盖</h3>
+    <div class="dash-grid dash-grid--two">
+      <section class="dash-card">
+        <h3>🏷️ 工作流阶段分布 · 需求单数</h3>
+        <p class="chart-hint">按需求单数统计；部分排期与全部排期按需求点排期情况拆分；同一需求单按已达最高阶段归类</p>
+        <div id="chart-status" class="dash-chart"><div class="loading">加载中...</div></div>
+      </section>
+      <section class="dash-card">
+        <h3>🎯 排期与立项覆盖</h3>
+        <div id="chart-coverage" class="dash-chart"><div class="loading">加载中...</div></div>
+      </section>
+    </div>
+
+    <h3 class="dash-section-title">🗂️ 提交物与系统</h3>
+    <div class="dash-grid dash-grid--two">
+      <section class="dash-card">
+        <h3>📋 需规文档 · 按版本</h3>
+        <div id="chart-spec" class="dash-chart"><div class="loading">加载中...</div></div>
+      </section>
+      <section class="dash-card">
+        <h3>⚙️ 涉及系统 Top 8</h3>
+        <div id="chart-systems" class="dash-chart"><div class="loading">加载中...</div></div>
+      </section>
+    </div>
   </div>
 </div>
 
@@ -715,6 +727,26 @@
   </div>
 </div></div>
 
+<!-- 数据概览自定义统计范围弹窗 -->
+<div id="custom-range-modal" class="modal-overlay"><div class="modal">
+  <div class="modal-header">
+    <h3>自定义统计范围</h3>
+    <button class="modal-close" onclick="closeModal('custom-range-modal')">×</button>
+  </div>
+  <div class="modal-body">
+    <p class="hint-text">按需求单提出日期统计，起止日期均计入。跨度最多 120 个月。</p>
+    <div class="filter-row">
+      <label class="filter-field">开始日期 <input type="date" id="dash-date-start"></label>
+      <label class="filter-field">结束日期 <input type="date" id="dash-date-end"></label>
+    </div>
+    <p id="dash-range-error" style="color:#ff4d4f;font-size:12px;margin:10px 0 0"></p>
+  </div>
+  <div class="modal-footer">
+    <button class="btn" onclick="closeModal('custom-range-modal')">取消</button>
+    <button class="btn btn-primary" onclick="confirmCustomRange()">应用范围</button>
+  </div>
+</div></div>
+
 <!-- Point Modal -->
 <div id="point-modal" class="modal-overlay"><div class="modal modal-point">
   <div class="modal-header"><h3 id="point-modal-title">添加需求点</h3>
@@ -961,28 +993,28 @@
 
 <footer class="app-footer">
   <div class="footer-content">
-    <span>我的工作平台 v2.8.0</span>
+    <span>我的工作平台 v2.8.1</span>
     <span>创作者：Yu by AI</span>
     <span>发布日期：2026-12-03</span>
   </div>
   <div class="footer-note">🔒 本地部署 · 数据仅存本机 · 不联网</div>
   <div class="security-notice">严禁处理涉密信息</div>
 </footer>
-<script src="/js/api.js?v=2.8.0"></script>
-<script src="/js/components.js?v=2.8.0"></script>
-<script src="/js/features/renderers.js?v=2.8.0"></script>
-<script src="/js/features/preferences.js?v=2.8.0"></script>
-<script src="/js/features/navigation.js?v=2.8.0"></script>
-<script src="/js/pages/config.js?v=2.8.0"></script>
-<script src="/js/pages/orders.js?v=2.8.0"></script>
-<script src="/js/pages/meetings.js?v=2.8.0"></script>
-<script src="/js/pages/schedules.js?v=2.8.0"></script>
-<script src="/js/pages/files.js?v=2.8.0"></script>
-<script src="/js/pages/specs.js?v=2.8.0"></script>
-<script src="/js/pages/ledgers.js?v=2.8.0"></script>
-<script src="/js/features/search.js?v=2.8.0"></script>
-<script src="/js/features/import-export.js?v=2.8.0"></script>
-<script src="/js/pages/dashboard.js?v=2.8.0"></script>
-<script src="/js/app.js?v=2.8.0"></script>
+<script src="/js/api.js?v=2.8.1"></script>
+<script src="/js/components.js?v=2.8.1"></script>
+<script src="/js/features/renderers.js?v=2.8.1"></script>
+<script src="/js/features/preferences.js?v=2.8.1"></script>
+<script src="/js/features/navigation.js?v=2.8.1"></script>
+<script src="/js/pages/config.js?v=2.8.1"></script>
+<script src="/js/pages/orders.js?v=2.8.1"></script>
+<script src="/js/pages/meetings.js?v=2.8.1"></script>
+<script src="/js/pages/schedules.js?v=2.8.1"></script>
+<script src="/js/pages/files.js?v=2.8.1"></script>
+<script src="/js/pages/specs.js?v=2.8.1"></script>
+<script src="/js/pages/ledgers.js?v=2.8.1"></script>
+<script src="/js/features/search.js?v=2.8.1"></script>
+<script src="/js/features/import-export.js?v=2.8.1"></script>
+<script src="/js/pages/dashboard.js?v=2.8.1"></script>
+<script src="/js/app.js?v=2.8.1"></script>
 </body>
 </html>

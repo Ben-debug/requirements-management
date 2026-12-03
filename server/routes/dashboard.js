@@ -14,14 +14,62 @@ const { paginate, logApiError } = require('../utils');
 const config = require('../config');
 const { STAGE_LABELS, STAGE_ORDER, STAGE_CODES, orderStageSql, stageWhereSql } = require('../workflow-stages');
 
-const PERIODS = ['year', 'month', 'all'];
+const PERIODS = ['year', 'month', 'all', 'custom'];
 const DIMENSIONS = new Set([
   'dept_accepted', 'dept_scheduled', 'trend', 'trend_accepted', 'trend_scheduled', 'status', 'system', 'spec_version'
 ]);
 const MAX_EXPORT_ROWS = 2000;
+const MAX_CUSTOM_MONTHS = 120;
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 function pct(a, b) { return b > 0 ? Math.round((a / b) * 1000) / 10 : 0; }
+
+/** 严格校验 YYYY-MM-DD：格式 + 真实日历日期（排除 2026-02-30 这类） */
+function isRealDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/** 把闭区间结束日转为排他结束日，沿用现有 d < ? 的 SQL 口径 */
+function plusOneDay(s) {
+  const d = new Date(s + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** 自定义范围校验：返回错误文案或 null（调用方返回 400） */
+function customRangeError(query) {
+  const start = String(query.start || '').trim();
+  const end = String(query.end || '').trim();
+  if (!isRealDate(start) || !isRealDate(end)) {
+    return '自定义范围的开始/结束日期需为合法的 YYYY-MM-DD 日期';
+  }
+  if (start > end) return '开始日期不能晚于结束日期';
+  const months = (+end.slice(0, 4) - +start.slice(0, 4)) * 12 + (+end.slice(5, 7) - +start.slice(5, 7));
+  if (months > MAX_CUSTOM_MONTHS) return `自定义范围不能超过 ${MAX_CUSTOM_MONTHS} 个月`;
+  return null;
+}
+
+/** 三个入口共用：custom 周期且日期非法时直接返回 400 响应 */
+function guardCustomPeriod(req, res) {
+  if (String(req.query.period || 'year') !== 'custom') return null;
+  const err = customRangeError(req.query);
+  return err ? res.status(400).json({ success: false, message: err }) : null;
+}
+
+/** 生成闭区间内的逐月桶 key（YYYY-MM） */
+function monthKeysBetween(start, end) {
+  const keys = [];
+  let y = +start.slice(0, 4), m = +start.slice(5, 7);
+  const ey = +end.slice(0, 4), em = +end.slice(5, 7);
+  while (y < ey || (y === ey && m <= em)) {
+    keys.push(`${y}-${pad2(m)}`);
+    m++;
+    if (m === 13) { y++; m = 1; }
+  }
+  return keys;
+}
 
 /**
  * 归一化日期 SQL 片段：兼容 ISO、2026/6/1（非补零）、带时间、空值。
@@ -54,6 +102,18 @@ function resolvePeriod(query) {
 
   if (period === 'all') {
     return { period, year, month, start: '', end: '', clause: '', params: [] };
+  }
+  if (period === 'custom') {
+    // 已由 customRangeError 校验，这里只做区间换算
+    const start = String(query.start).trim();
+    const end = String(query.end).trim();
+    const exclusiveEnd = plusOneDay(end);
+    return {
+      period, year: +start.slice(0, 4), month: +start.slice(5, 7),
+      start, end: exclusiveEnd, displayStart: start, displayEnd: end,
+      monthKeys: monthKeysBetween(start, end),
+      clause: ' AND d >= ? AND d < ?', params: [start, exclusiveEnd]
+    };
   }
   let start, end;
   if (period === 'year') {
@@ -145,6 +205,11 @@ function buildOverviewData(p, db) {
     const key = `${p.year}-${pad2(p.month)}`;
     const r = trendMap.get(key);
     monthlyTrend.push({ month: key, accepted: r ? r.accepted : 0, scheduled: r ? r.scheduled : 0 });
+  } else if (p.period === 'custom') {
+    p.monthKeys.forEach(key => {
+      const r = trendMap.get(key);
+      monthlyTrend.push({ month: key, accepted: r ? r.accepted : 0, scheduled: r ? r.scheduled : 0 });
+    });
   } else {
     trendRows.forEach(r => monthlyTrend.push({
       month: r.m, accepted: r.accepted || 0, scheduled: r.scheduled || 0
@@ -179,7 +244,8 @@ function buildOverviewData(p, db) {
   return {
     meta: {
       period: p.period, year: p.year, month: p.month,
-      rangeStart: p.start, rangeEnd: p.end,
+      // 自定义周期回显用户输入的闭区间；year/month/all 沿用原有排他结束日
+      rangeStart: p.displayStart || p.start, rangeEnd: p.displayEnd || p.end,
       generatedAt: new Date().toISOString()
     },
     kpis, byDepartment, specDocsByVersion, monthlyTrend, topSystems, statusDistribution
@@ -325,8 +391,10 @@ module.exports = function (app) {
   app.get('/api/dashboard/overview', wrap(async (req, res) => {
     const rawPeriod = String(req.query.period || 'year');
     if (!PERIODS.includes(rawPeriod)) {
-      return res.status(400).json({ success: false, message: '周期参数无效，仅支持 year / month / all' });
+      return res.status(400).json({ success: false, message: '周期参数无效，仅支持 year / month / all / custom' });
     }
+    const bad = guardCustomPeriod(req, res);
+    if (bad) return bad;
     const p = resolvePeriod(req.query);
     res.json({ success: true, data: buildOverviewData(p, getDatabase()) });
   }));
@@ -336,8 +404,10 @@ module.exports = function (app) {
     const dimension = String(req.query.dimension || '');
     const value = String(req.query.value ?? '');
     if (!PERIODS.includes(String(req.query.period || 'year'))) {
-      return res.status(400).json({ success: false, message: '周期参数无效' });
+      return res.status(400).json({ success: false, message: '周期参数无效，仅支持 year / month / all / custom' });
     }
+    const bad = guardCustomPeriod(req, res);
+    if (bad) return bad;
     if (!DIMENSIONS.has(dimension)) {
       return res.status(400).json({ success: false, message: '下钻维度无效' });
     }
@@ -380,16 +450,21 @@ module.exports = function (app) {
   app.get('/api/dashboard/export', wrap(async (req, res) => {
     const rawPeriod = String(req.query.period || 'year');
     if (!PERIODS.includes(rawPeriod)) {
-      return res.status(400).json({ success: false, message: '周期参数无效' });
+      return res.status(400).json({ success: false, message: '周期参数无效，仅支持 year / month / all / custom' });
     }
+    const bad = guardCustomPeriod(req, res);
+    if (bad) return bad;
     try {
       const p = resolvePeriod(req.query);
       const d = buildOverviewData(p, getDatabase());
       const kpiLabels = {
-        acceptedOrders: '受理需求单', scheduledOrders: '已排期需求单', scheduleRate: '排期覆盖率(%)',
-        points: '需求点数', scheduledPoints: '已排期需求点', pointScheduleRate: '需求点排期率(%)',
-        projects: '立项需求单', projectRate: '立项率(%)', meetings: 'CCB会议场次',
-        flowFiles: '流转文件数', specDocs: '需规文档数', specVersionCoverage: '需规版本覆盖率(%)'
+        // 显式写出分子/分母，避免「覆盖率」口径含混；版本覆盖因跨实体、可超 100% 不再导出
+        acceptedOrders: '受理需求单', scheduledOrders: '已排期需求单',
+        scheduleRate: '排期覆盖率(%) = 已排期单/受理单',
+        points: '需求点数', scheduledPoints: '已排期需求点',
+        pointScheduleRate: '需求点排期率(%) = 已排期点/需求点',
+        projects: '立项需求单', projectRate: '立项率(%) = 立项单/已排期单',
+        meetings: 'CCB会议场次', flowFiles: '流转文件数', specDocs: '需规文档数'
       };
       const sheets = [
         {
@@ -422,7 +497,10 @@ module.exports = function (app) {
           rows: d.statusDistribution.map(r => [r.name, r.value])
         }
       ];
-      sendXlsx(res, sheets, `数据概览-${p.period}-${p.year}${p.period === 'month' ? '-' + pad2(p.month) : ''}.xlsx`);
+      const suffix = p.period === 'custom'
+        ? `${p.displayStart}_${p.displayEnd}`
+        : `${p.year}${p.period === 'month' ? '-' + pad2(p.month) : ''}`;
+      sendXlsx(res, sheets, `数据概览-${p.period}-${suffix}.xlsx`);
     } catch (err) {
       logApiError(req, err, 'dashboard export');
       throw err;

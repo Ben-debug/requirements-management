@@ -21,6 +21,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const assert = require('node:assert/strict');
 const xlsx = require('xlsx');
 
@@ -40,6 +41,7 @@ function test(group, name, fn) {
 
 let tmpRoot, server, testApp, BASE, db, uploadBaseline;
 let orderId, meetingId;
+let origBootstrapEnv;
 
 function listUploadFiles() {
   try {
@@ -76,6 +78,9 @@ function upload(p, fields, filename, content, opts = {}) {
 
 async function setup() {
   tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'reqmgr-test-'));
+  // 让测试写入自己的引导文件，避免覆盖安装目录根真实的 data-location.txt
+  origBootstrapEnv = process.env.REQMGR_BOOTSTRAP_FILE;
+  process.env.REQMGR_BOOTSTRAP_FILE = path.join(tmpRoot, 'bootstrap.txt');
 
   // 预建空库：让 index.js 的「自动迁移旧数据库」跳过，测试完全隔离
   const Database = require('better-sqlite3');
@@ -135,6 +140,8 @@ async function teardown() {
   }
   if (db) { try { db.close(); } catch (e) {} }
   if (tmpRoot) fs.rmSync(tmpRoot, { recursive: true, force: true });
+  if (origBootstrapEnv === undefined) delete process.env.REQMGR_BOOTSTRAP_FILE;
+  else process.env.REQMGR_BOOTSTRAP_FILE = origBootstrapEnv;
 }
 
 // ==================================================================
@@ -2954,8 +2961,8 @@ test('AS. 数据概览首页', '默认页、导航项、资源版本与接口注
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   assert.match(html, /data-page="dashboard"/);
   assert.match(html, /id="page-dashboard" class="page-content" style="display:block"/);
-  assert.match(html, /\/js\/pages\/dashboard\.js\?v=2\.8\.0/);
-  assert.match(html, /我的工作平台 v2\.8\.0/);
+  assert.match(html, /\/js\/pages\/dashboard\.js\?v=2\.8\.1/);
+  assert.match(html, /我的工作平台 v2\.8\.1/);
   assert.ok(!/\?v=2\.5\.[01]/.test(html), '所有静态资源缓存参数应已更新');
   const nav = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'navigation.js'), 'utf8');
   assert.match(nav, /\|\| 'dashboard'/);
@@ -2963,7 +2970,61 @@ test('AS. 数据概览首页', '默认页、导航项、资源版本与接口注
   assert.ok(fs.existsSync(path.join(ROOT, 'public', 'js', 'pages', 'dashboard.js')));
   const idx = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
   assert.match(idx, /require\('\.\/routes\/dashboard'\)\(app\)/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '2.8.0');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '2.8.1');
+});
+
+test('AS. 自定义统计范围', '闭区间概览：KPI、逐月桶与回显范围按日过滤', async () => {
+  const r = await call('/api/dashboard/overview?period=custom&start=2099-03-01&end=2099-06-30');
+  assert.equal(r.status, 200);
+  const d = r.json().data;
+  assert.equal(d.meta.period, 'custom');
+  assert.equal(d.meta.rangeStart, '2099-03-01', '闭区间开始日应原样回显');
+  assert.equal(d.meta.rangeEnd, '2099-06-30', '闭区间结束日应原样回显，而非排他结束日');
+  // 2099 年隔离数据：3/5 受理并排期、5/1（空日期回退）受理、7/9 落在区间外
+  assert.equal(d.kpis.acceptedOrders, 2);
+  assert.equal(d.kpis.scheduledOrders, 1);
+  assert.equal(d.kpis.points, 1);
+  assert.equal(d.kpis.scheduledPoints, 1);
+  assert.equal(d.monthlyTrend.length, 4);
+  assert.deepEqual(d.monthlyTrend.map(x => x.month),
+    ['2099-03', '2099-04', '2099-05', '2099-06']);
+  assert.equal(d.monthlyTrend[0].accepted, 1);
+  assert.equal(d.monthlyTrend[0].scheduled, 1);
+  assert.equal(d.monthlyTrend[2].accepted, 1);
+  assert.equal(d.monthlyTrend[3].accepted, 0);
+});
+
+test('AS. 自定义统计范围', '缺日期、非法日期、起止倒置与超长跨度一律 400', async () => {
+  const bad = [
+    'period=custom',
+    'period=custom&start=2099-01-01',
+    'period=custom&start=bad&end=2099-12-31',
+    'period=custom&start=2026-02-30&end=2026-03-01',
+    'period=custom&start=2099-12-31&end=2099-01-01',
+    'period=custom&start=2000-01-01&end=2020-01-01'
+  ];
+  for (const q of bad) {
+    assert.equal((await call('/api/dashboard/overview?' + q)).status, 400, q);
+    assert.equal((await call('/api/dashboard/drilldown?dimension=status&value=unscheduled&' + q)).status, 400, q);
+    assert.equal((await call('/api/dashboard/export?' + q)).status, 400, q);
+  }
+});
+
+test('AS. 自定义统计范围', '下钻与导出沿用同一区间，导出文件名含起止日期', async () => {
+  const q = 'period=custom&start=2099-03-01&end=2099-06-30';
+  const d = await call('/api/dashboard/drilldown?dimension=dept_accepted&value=' +
+    encodeURIComponent('概览部门A') + '&' + q);
+  assert.equal(d.status, 200);
+  assert.equal(d.json().data.total, 2, '区间内该部门应有 2 单（3/5 与 5/1）');
+
+  const e = await fetch(BASE + '/api/dashboard/export?' + q, { headers: { Authorization: AUTH } });
+  assert.equal(e.status, 200);
+  const disp = e.headers.get('content-disposition') || '';
+  assert.match(disp, /2099-03-01_2099-06-30/, '导出文件名应标明自定义区间');
+  const wb = xlsx.read(Buffer.from(await e.arrayBuffer()), { type: 'buffer' });
+  const ws = wb.Sheets['月度趋势'];
+  const rows = xlsx.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  assert.equal(rows.length, 5, '月度趋势 sheet 应为表头 + 4 个月');
 });
 
 // ------------------------------------------------------------------
@@ -3092,9 +3153,9 @@ test('AT. 概览下钻与导出', '弹窗、导出按钮与全局函数已接线
 });
 
 // ------------------------------------------------------------------
-// AU. 派生工作流阶段（互斥分桶；已排期包含部分排期）
+// AU. 派生工作流阶段（互斥分桶；部分排期与全部排期拆分，无需规归档）
 // ------------------------------------------------------------------
-test('AU. 工作流阶段', '分布只含四个阶段，已排期包含部分排期且会议纪要不算归档', async () => {
+test('AU. 工作流阶段', '分布含四个阶段，部分/全部排期拆分且会议纪要不算归档', async () => {
   const oPart = db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,created_at) VALUES (?,?,?,?,?)')
     .run('ZZ9961', '阶段测试部分排期', '阶段部门', '2099-08-05', '2099-08-01 10:00:00').lastInsertRowid;
   const pA = db.prepare('INSERT INTO requirement_points (order_id,point_number,description) VALUES (?,?,?)')
@@ -3128,13 +3189,15 @@ test('AU. 工作流阶段', '分布只含四个阶段，已排期包含部分排
   db.prepare('INSERT INTO spec_document_points (spec_id,point_id) VALUES (?,?)').run(minutesId, pC);
 
   const d = (await call('/api/dashboard/overview?period=year&year=2099')).json().data;
-  assert.deepEqual(d.statusDistribution.map(x => x.name), ['未排期', '已排期', '已立项', '需规归档']);
-  assert.ok(!d.statusDistribution.some(x => /草稿|部分排期/.test(x.name)), '不再出现草稿或部分排期桶');
+  assert.deepEqual(d.statusDistribution.map(x => x.name), ['未排期', '部分排期', '全部排期', '已立项']);
+  assert.ok(!d.statusDistribution.some(x => /草稿|需规归档/.test(x.name)), '不再出现草稿或需规归档桶');
   const by = Object.fromEntries(d.statusDistribution.map(x => [x.code, x.value]));
-  assert.ok(by.scheduled >= 1, '部分排期单据应计入已排期');
+  assert.ok(by.partial_scheduled >= 1, '部分排期单据应单独成桶');
+  assert.ok(by.fully_scheduled >= 1, '全部需求点已排期的单据应单独成桶');
   assert.ok(by.unscheduled >= 1);
-  assert.ok(by.approved >= 2);
-  assert.ok(by.spec_archived >= 1);
+  assert.ok(by.approved >= 1);
+  assert.equal(Object.values(by).reduce((s, x) => s + x, 0), d.kpis.acceptedOrders,
+    '四个阶段互斥且加总等于受理需求单数');
 });
 
 test('AU. 工作流阶段', '阶段下钻按相同口径返回记录', async () => {
@@ -3143,17 +3206,19 @@ test('AU. 工作流阶段', '阶段下钻按相同口径返回记录', async () 
     assert.equal(r.status, 200);
     return r.json().data;
   };
-  const scheduled = await q('scheduled');
-  assert.equal(scheduled.label, '已排期');
-  assert.ok(scheduled.items.some(x => x.order_number === 'ZZ9961'), '部分排期单据应出现在已排期下钻');
+  const partial = await q('partial_scheduled');
+  assert.equal(partial.label, '部分排期');
+  assert.ok(partial.items.some(x => x.order_number === 'ZZ9961'), '部分排期单据应出现在部分排期下钻');
+  const full = await q('fully_scheduled');
+  assert.equal(full.label, '全部排期');
+  assert.ok(full.items.some(x => x.order_number === 'ZZ9963'));
+  assert.ok(!full.items.some(x => x.order_number === 'ZZ9961'), '部分排期单据不应出现在全部排期下钻');
   const unscheduled = await q('unscheduled');
   assert.ok(unscheduled.items.some(x => x.order_number === 'ZZ9962'));
-  assert.ok(!unscheduled.items.some(x => x.order_number === 'ZZ9963'), '已归档单据不应算未排期');
+  assert.ok(!unscheduled.items.some(x => x.order_number === 'ZZ9963'), '已排期单据不应算未排期');
   const approved = await q('approved');
   assert.ok(approved.items.some(x => x.order_number === 'ZZ9964'));
-  const archived = await q('spec_archived');
-  assert.equal(archived.label, '需规归档');
-  assert.ok(archived.items.some(x => x.order_number === 'ZZ9963'));
+  assert.equal((await call('/api/dashboard/drilldown?dimension=status&value=spec_archived')).status, 400);
   assert.equal((await call('/api/dashboard/drilldown?dimension=status&value=bogus')).status, 400);
 });
 
@@ -3165,9 +3230,9 @@ test('AU. 工作流阶段', '需求单 Excel 导出新增状态列且可回导',
   const rows = xlsx.utils.sheet_to_json(ws, { defval: '' });
   assert.ok(Object.prototype.hasOwnProperty.call(rows[0], '状态'), '导出应含状态列');
   const find = num => rows.find(x => x['需求单编号'] === num);
-  assert.equal(find('ZZ9961')['状态'], '已排期', '部分排期单据应导出为已排期');
+  assert.equal(find('ZZ9961')['状态'], '部分排期');
   assert.equal(find('ZZ9962')['状态'], '未排期');
-  assert.equal(find('ZZ9963')['状态'], '需规归档');
+  assert.equal(find('ZZ9963')['状态'], '全部排期');
   assert.equal(find('ZZ9964')['状态'], '已立项');
 
   // 带新增列的导出文件仍可导入（导入端只校验固定列，忽略额外列）
@@ -3195,9 +3260,19 @@ test('AV. 升级包', '文件清单完整且与工作区版本一致', () => {
     'upgrade.bat', 'UPGRADE_v2.5.0-to-v2.8.0.md'
   ];
   files.forEach(f => assert.ok(fs.existsSync(path.join(pkg, f)), '升级包缺少 ' + f));
+  // 基准取 v2.8.0 发布提交（HEAD），而非会随后续优化变化的工作区；
+  // 这样升级包仍与它所属的发布版本逐字节一致，又不会被后续未发布改动误判。
+  const hasGit = fs.existsSync(path.join(ROOT, '.git'));
+  const gitOpts = { cwd: ROOT, encoding: 'utf8' };
+  const releaseRef = hasGit
+    ? execFileSync('git', ['log', '-1', '--format=%H', '--grep=v2.8.0'], gitOpts).trim()
+    : '';
+  const releaseBytes = f => (hasGit && releaseRef)
+    ? execFileSync('git', ['show', releaseRef + ':' + f], { cwd: ROOT, maxBuffer: 1 << 24 })
+    : fs.readFileSync(path.join(ROOT, f));
   files.filter(f => f !== 'upgrade.bat' && f !== 'UPGRADE_v2.5.0-to-v2.8.0.md').forEach(f => {
-    assert.ok(fs.readFileSync(path.join(pkg, f)).equals(fs.readFileSync(path.join(ROOT, f))),
-      '升级包文件与工作区不一致: ' + f);
+    assert.ok(fs.readFileSync(path.join(pkg, f)).equals(releaseBytes(f)),
+      '升级包文件与 v2.8.0 发布版本不一致: ' + f);
   });
   assert.equal(JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version, '2.8.0');
 });
@@ -3222,6 +3297,50 @@ test('AV. 升级包', 'upgrade.bat 目录守卫与部署校验齐全，且为 AS
   assert.match(doc, /upgrade\.bat "C:\\path\\to\\app"/);
   assert.match(doc, /xcopy \/E \/Y/);
   assert.match(doc, /已排期包含部分排期/);
+});
+
+// ------------------------------------------------------------------
+// AW. v2.8.0 → v2.8.1 增量升级包
+// ------------------------------------------------------------------
+test('AW. 增量升级包', '文件清单完整且与工作区一致', () => {
+  const pkg = path.join(ROOT, 'Release', 'upgrade-v2.8.0-to-v2.8.1');
+  if (!fs.existsSync(pkg)) return;
+  const files = [
+    'CHANGELOG.md', 'package.json', 'start.bat',
+    'public/css/style.css', 'public/index.html', 'public/js/app.js',
+    'public/js/pages/dashboard.js', 'scripts/run-tests.js',
+    'server/routes/dashboard.js', 'server/workflow-stages.js',
+    'upgrade.bat', 'UPGRADE_v2.8.0-to-v2.8.1.md'
+  ];
+  files.forEach(f => assert.ok(fs.existsSync(path.join(pkg, f)), '升级包缺少 ' + f));
+  files.filter(f => f !== 'upgrade.bat' && f !== 'UPGRADE_v2.8.0-to-v2.8.1.md').forEach(f => {
+    assert.ok(fs.readFileSync(path.join(pkg, f)).equals(fs.readFileSync(path.join(ROOT, f))),
+      '升级包文件与工作区不一致: ' + f);
+  });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version, '2.8.1');
+});
+
+test('AW. 增量升级包', 'upgrade.bat 守卫与部署校验齐全，且为 ASCII + CRLF', () => {
+  const pkg = path.join(ROOT, 'Release', 'upgrade-v2.8.0-to-v2.8.1');
+  if (!fs.existsSync(pkg)) return;
+  const batPath = path.join(pkg, 'upgrade.bat');
+  const bat = fs.readFileSync(batPath, 'utf8');
+  const raw = fs.readFileSync(batPath);
+  assert.ok(raw.every(x => x < 128), 'upgrade.bat 必须为纯 ASCII');
+  assert.equal(raw.toString('binary').replace(/[^\r\n]/g, '').length,
+    (raw.toString('binary').match(/\r\n/g) || []).length * 2, 'upgrade.bat 必须为 CRLF');
+  assert.match(bat, /if not exist "%D%\\public\\js\\app\.js" goto :not_install/);
+  assert.match(bat, /if not exist "%D%\\server\\routes\\orders\.js" goto :not_install/);
+  assert.doesNotMatch(bat, /if not exist "%D%\\data\\config\.json"/);
+  assert.match(bat, /if not exist "%D%\\server\\routes\\dashboard\.js" goto :deploy_failed/);
+  assert.match(bat, /findstr \/C:"2\.8\.1"/);
+  assert.match(bat, /findstr \/C:"fully_scheduled"/);
+  const doc = fs.readFileSync(path.join(pkg, 'UPGRADE_v2.8.0-to-v2.8.1.md'), 'utf8');
+  assert.match(doc, /自定义/);
+  assert.match(doc, /部分排期/);
+  assert.match(doc, /Ctrl\+F5/);
+  assert.match(doc, /xcopy \/E \/Y/);
+  assert.match(doc, /216 通过/);
 });
 
 // ------------------------------------------------------------------

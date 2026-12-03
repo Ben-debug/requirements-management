@@ -3,6 +3,17 @@
  * 全部图表使用原生 SVG / CSS 绘制，无外部库、无 CDN（系统离线部署）
  */
 const DASH_COLORS = ['#1890ff', '#52c41a', '#722ed1', '#fa8c16', '#13c2c2', '#eb2f96', '#faad14', '#8c8c8c'];
+const DASH_PRESETS = ['year', 'month', 'all'];
+const MAX_CUSTOM_MONTHS = 120;
+
+function dashPad2(n) { return String(n).padStart(2, '0'); }
+
+/** 与后端 customRangeError 同口径的轻量校验，避免无效请求 */
+function dashRealDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
 
 function dashEmpty(msg) {
   return `<div class="empty-state"><div class="icon">📊</div><p>${esc(msg || '暂无数据')}</p></div>`;
@@ -28,28 +39,66 @@ function dashClickAttrs(dim, value, label, row) {
 }
 
 // ---- 周期切换 ----
+/** 统一拼接周期参数：custom 时带 start/end，保证概览/下钻/导出口径一致 */
+function dashboardParams(extra) {
+  const params = new URLSearchParams({ period: state.dashboardPeriod || 'year', ...(extra || {}) });
+  if (state.dashboardPeriod === 'custom' && state.dashboardRange) {
+    params.set('start', state.dashboardRange.start);
+    params.set('end', state.dashboardRange.end);
+  }
+  return params;
+}
+
 function setDashboardPeriod(period) {
-  if (['year', 'month', 'all'].indexOf(period) === -1) return;
+  if (DASH_PRESETS.indexOf(period) === -1) return;
   state.dashboardPeriod = period;
+  state.dashboardRange = null;
   state.drilldown = null;
+  closeModal('drilldown-modal');
+  loadDashboard();
+}
+
+// ---- 自定义统计范围 ----
+function openCustomRangeModal() {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${dashPad2(now.getMonth() + 1)}-${dashPad2(now.getDate())}`;
+  const r = state.dashboardRange;
+  document.getElementById('dash-date-start').value = r ? r.start : `${now.getFullYear()}-01-01`;
+  document.getElementById('dash-date-end').value = r ? r.end : today;
+  document.getElementById('dash-range-error').textContent = '';
+  openModal('custom-range-modal');
+}
+
+function confirmCustomRange() {
+  const start = document.getElementById('dash-date-start').value;
+  const end = document.getElementById('dash-date-end').value;
+  const err = document.getElementById('dash-range-error');
+  if (!dashRealDate(start) || !dashRealDate(end)) {
+    err.textContent = '请选择完整的开始与结束日期';
+    return;
+  }
+  if (start > end) { err.textContent = '开始日期不能晚于结束日期'; return; }
+  const months = (+end.slice(0, 4) - +start.slice(0, 4)) * 12 + (+end.slice(5, 7) - +start.slice(5, 7));
+  if (months > MAX_CUSTOM_MONTHS) {
+    err.textContent = `统计范围不能超过 ${MAX_CUSTOM_MONTHS} 个月`;
+    return;
+  }
+  state.dashboardPeriod = 'custom';
+  state.dashboardRange = { start, end };
+  state.drilldown = null;
+  closeModal('custom-range-modal');
   closeModal('drilldown-modal');
   loadDashboard();
 }
 
 // ---- 导出概览 / 下钻明细 ----
 function exportDashboard() {
-  doExport('/api/dashboard/export?period=' + encodeURIComponent(state.dashboardPeriod || 'year'));
+  doExport('/api/dashboard/export?' + dashboardParams().toString());
 }
 
 function drillQuery(extra) {
   const s = state.drilldown || {};
-  const params = new URLSearchParams({
-    period: state.dashboardPeriod || 'year',
-    dimension: s.dim || '',
-    value: s.value || '',
-    ...(extra || {})
-  });
-  return params.toString();
+  return dashboardParams({ dimension: s.dim || '', value: s.value || '', ...(extra || {}) }).toString();
 }
 
 function exportDrilldown() {
@@ -61,19 +110,21 @@ function gotoDrilldownPage(page) {
   loadDrilldown(page);
 }
 
-/** 图表点击事件委托：整个 .dash-grid 只绑定一次 */
+/** 图表点击事件委托：分组后有多个 .dash-grid，每个只绑定一次 */
 function bindDashboardDelegation() {
-  const grid = document.querySelector('.dash-grid');
-  if (!grid || grid.dataset.dashBound) return;
-  grid.dataset.dashBound = '1';
   const handler = e => {
+    const grid = e.currentTarget;
     const t = e.target.closest('[data-dim]');
     if (!t || !grid.contains(t)) return;
     openDrilldown(t.dataset.dim, t.dataset.value, t.dataset.label || t.dataset.value);
   };
-  grid.addEventListener('click', handler);
-  grid.addEventListener('keydown', e => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(e); }
+  document.querySelectorAll('.dash-grid').forEach(grid => {
+    if (grid.dataset.dashBound) return;
+    grid.dataset.dashBound = '1';
+    grid.addEventListener('click', handler);
+    grid.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(e); }
+    });
   });
 }
 
@@ -122,12 +173,12 @@ async function loadDrilldown(page) {
 // ---- 数据加载 ----
 async function loadDashboard() {
   const period = state.dashboardPeriod || 'year';
-  document.querySelectorAll('.dash-period-btn').forEach(b => {
+  document.querySelectorAll('.dash-toolbar [data-period]').forEach(b => {
     b.classList.toggle('active', b.dataset.period === period);
   });
   bindDashboardDelegation();
   try {
-    const d = await api('/api/dashboard/overview?period=' + encodeURIComponent(period));
+    const d = await api('/api/dashboard/overview?' + dashboardParams().toString());
     const data = d.data;
     state.dashboardData = data;
 
@@ -141,7 +192,7 @@ async function loadDashboard() {
     const k = data.kpis;
     const hasData = k.acceptedOrders || k.specDocs || k.meetings || k.flowFiles || k.points;
     document.getElementById('dash-empty').style.display = hasData ? 'none' : 'block';
-    document.querySelector('.dash-grid').style.display = hasData ? '' : 'none';
+    document.getElementById('dash-sections').style.display = hasData ? '' : 'none';
     if (hasData) renderAllCharts(data);
   } catch (e) {
     showToast(e.message || '概览数据加载失败', 'error');
@@ -152,16 +203,23 @@ async function loadDashboard() {
 
 // ---- KPI 卡片 ----
 function renderKpis(k) {
+  // 覆盖率类指标全部写明分子/分母；版本覆盖因跨实体、可超 100% 不再展示
   const cards = [
     { label: '受理需求单', value: k.acceptedOrders, sub: '本期提出的需求单', icon: '📄', tone: 'blue' },
-    { label: '已排期需求单', value: k.scheduledOrders, sub: `占受理 ${k.scheduleRate}%`, icon: '📅', tone: 'green' },
+    {
+      label: '已排期需求单', value: k.scheduledOrders, sub: `占受理 ${k.scheduleRate}%`, icon: '📅', tone: 'green',
+      tip: '已排期需求单数 ÷ 受理需求单数；已排期含部分排期'
+    },
     { label: '需求点', value: k.points, sub: `已排期 ${k.scheduledPoints} 个`, icon: '🧩', tone: 'purple' },
-    { label: '排期覆盖率', value: k.scheduleRate + '%', sub: `需求点覆盖率 ${k.pointScheduleRate}%`, icon: '🎯', tone: 'cyan' },
-    { label: '需规文档', value: k.specDocs, sub: `版本覆盖 ${k.specVersionCoverage}%`, icon: '📋', tone: 'orange' },
+    {
+      label: '排期覆盖率', value: k.scheduleRate + '%', sub: `${k.scheduledOrders} / ${k.acceptedOrders} 单`,
+      icon: '🎯', tone: 'cyan', tip: '排期覆盖率 = 已排期需求单数 ÷ 受理需求单数'
+    },
+    { label: '需规文档', value: k.specDocs, sub: '当前库存 · 不受周期过滤', icon: '📋', tone: 'orange' },
     { label: 'CCB 会议', value: k.meetings, sub: `流转文件 ${k.flowFiles} 份`, icon: '🤝', tone: 'pink' }
   ];
   document.getElementById('dash-kpis').innerHTML = cards.map(c => `
-    <div class="kpi-card kpi-${c.tone}">
+    <div class="kpi-card kpi-${c.tone}"${c.tip ? ` title="${dashAttr(c.tip)}"` : ''}>
       <div class="kpi-top"><span class="kpi-icon">${c.icon}</span><span class="kpi-label">${esc(c.label)}</span></div>
       <div class="kpi-value">${esc(String(c.value))}</div>
       <div class="kpi-sub">${esc(c.sub)}</div>
@@ -183,7 +241,7 @@ function renderAllCharts(d) {
     d.statusDistribution.map(r => ({ ...r, dim: 'status', dimValue: r.code })), '#fa8c16');
 }
 
-// ---- 部门分组横条 ----
+// ---- 部门分组柱状图：部门为横轴，受理/已排期为柱高 ----
 function renderDepartmentChart(el, groups) {
   el.classList.remove('donut-chart');
   const accepted = groups.accepted || [];
@@ -191,18 +249,59 @@ function renderDepartmentChart(el, groups) {
   const scheduledMap = new Map(scheduled.map(r => [r.name, r.value]));
   const names = Array.from(new Set(accepted.map(r => r.name).concat(scheduled.map(r => r.name))));
   if (!names.length) { el.innerHTML = dashEmpty('暂无部门数据'); return; }
+
+  const H = 250, l = 38, r = 14, t = 16, b = 58;
+  const W = Math.max(720, names.length * 76);
   const max = Math.max(1, ...accepted.map(r => r.value), ...scheduled.map(r => r.value));
-  const bar = (label, value, color, dim, row) => `
-    <div class="bar-row"${dashClickAttrs(dim, row.name, row.name, { ...row, value })}><span class="bar-label">${label}</span>
-      <div class="bar-track"><div class="bar-fill" style="width:${Math.round(value / max * 100)}%;background:${color}"></div></div>
-      <span class="bar-value">${value}</span></div>`;
-  el.innerHTML = names.map(name => `
-    <div class="bar-group">
-      <div class="bar-group-title">${esc(name)}</div>
-      ${bar('受理', accepted.find(r => r.name === name)?.value || 0, '#1890ff', 'dept_accepted', { name })}
-      ${bar('已排期', scheduledMap.get(name) || 0, '#52c41a', 'dept_scheduled', { name })}
-    </div>`).join('') +
-    '<div class="chart-legend"><span><i style="background:#1890ff"></i>受理</span><span><i style="background:#52c41a"></i>已排期</span></div>';
+  const ticks = Math.min(4, max);
+  const stepY = Math.ceil(max / ticks);
+  const yMax = stepY * ticks;
+  const svgEl = svgNode('svg', { viewBox: `0 0 ${W} ${H}`, class: 'dept-bar-svg', preserveAspectRatio: 'none' });
+  if (W > 720) svgEl.style.minWidth = W + 'px';
+
+  // Y 轴刻度
+  for (let i = 0; i <= ticks; i++) {
+    const y = t + (H - t - b) * i / ticks;
+    svgEl.appendChild(svgNode('line', { x1: l, y1: y, x2: W - r, y2: y, stroke: '#eee', 'stroke-width': 1 }));
+    svgEl.appendChild(svgNode('text', { x: l - 6, y: y + 4, 'text-anchor': 'end', class: 'axis-label' },
+      String((ticks - i) * stepY)));
+  }
+
+  const step = (W - l - r) / names.length;
+  const plotH = H - t - b;
+  const barW = Math.min(18, step * 0.3);
+  names.forEach((name, i) => {
+    const cx = l + (i + 0.5) * step;
+    const av = accepted.find(x => x.name === name)?.value || 0;
+    const sv = scheduledMap.get(name) || 0;
+    [['受理', av, '#1890ff', 'dept_accepted'], ['已排期', sv, '#52c41a', 'dept_scheduled']]
+      .forEach(([label, value, color, dim], j) => {
+        const x = cx + (j === 0 ? -barW - 2 : 2);
+        const h = plotH * value / yMax;
+        const attrs = { x, y: t + plotH - h, width: barW, height: Math.max(0, h), rx: 2, fill: color };
+        if (value > 0) {
+          attrs['data-dim'] = dim;
+          attrs['data-value'] = name;
+          attrs['data-label'] = `${name} ${label}`;
+          attrs.class = 'chart-clickable';
+          svgEl.appendChild(svgNode('text', {
+            x: x + barW / 2, y: t + plotH - h - 4, 'text-anchor': 'middle', class: 'bar-value-label', fill: color
+          }, String(value)));
+        }
+        svgEl.appendChild(svgNode('rect', attrs));
+      });
+    // 部门名作为横轴，旋转避免相邻标签重叠
+    svgEl.appendChild(svgNode('text', {
+      x: cx, y: H - 12, 'text-anchor': 'end', class: 'axis-label',
+      transform: `rotate(-35 ${cx} ${H - 12})`
+    }, name));
+  });
+  el.innerHTML = '';
+  el.appendChild(svgEl);
+  const legend = document.createElement('div');
+  legend.className = 'chart-legend';
+  legend.innerHTML = '<span><i style="background:#1890ff"></i>受理</span><span><i style="background:#52c41a"></i>已排期</span>';
+  el.appendChild(legend);
 }
 
 // ---- 通用横条 ----
@@ -271,13 +370,15 @@ function renderTrendChart(el, rows) {
     return;
   }
 
-  const W = 720, H = 220, l = 38, r = 14, t = 14, b = 30;
+  // 自定义范围可跨越多年：按每月 36px 撑开画布并横向滚动，避免折线挤成一团
+  const W = Math.max(720, rows.length * 36), H = 220, l = 38, r = 14, t = 14, b = 30;
   const max = Math.max(1, ...rows.reduce((a, x) => a.concat([x.accepted, x.scheduled]), []));
   // 刻度取整数步长，避免小数最大值时出现 5/4/3/1/0 这类跳号
   const ticks = Math.min(4, max);
   const stepY = Math.ceil(max / ticks);
   const yMax = stepY * ticks;
   const svgEl = svgNode('svg', { viewBox: `0 0 ${W} ${H}`, class: 'trend-svg', preserveAspectRatio: 'none' });
+  if (W > 720) svgEl.style.minWidth = W + 'px';
 
   for (let i = 0; i <= ticks; i++) {
     const y = t + (H - t - b) * i / ticks;
@@ -287,6 +388,8 @@ function renderTrendChart(el, rows) {
   }
 
   const step = (W - l - r) / (rows.length - 1);
+  // 桶多时按步长抽稀，最多约 12 个标签/数值，最后一个始终保留
+  const labelStep = Math.max(1, Math.ceil(rows.length / 12));
   const points = key => rows.map((row, i) => [
     l + i * step,
     t + (H - t - b) * (1 - row[key] / yMax)
@@ -307,16 +410,22 @@ function renderTrendChart(el, rows) {
           attrs.class = 'chart-clickable';
         }
         svgEl.appendChild(svgNode('circle', attrs));
+        // 曲线上直接标注数值，便于读取具体数字
+        if (rows[idx][key] > 0 && (idx % labelStep === 0 || idx === rows.length - 1)) {
+          svgEl.appendChild(svgNode('text', {
+            x: p[0], y: p[1] - 8, 'text-anchor': 'middle', class: 'trend-value-label', fill: color
+          }, String(rows[idx][key])));
+        }
       });
     });
   rows.forEach((row, i) => {
-    if (rows.length <= 12 || i % 2 === 0) {
+    if (i % labelStep === 0 || i === rows.length - 1) {
       const attrs = { x: l + i * step, y: H - 8, 'text-anchor': 'middle', class: 'axis-label' };
       if (row.accepted > 0) {
         attrs['data-dim'] = 'trend';
         attrs['data-value'] = row.month;
         attrs['data-label'] = row.month;
-        attrs.class = 'chart-clickable';
+        attrs.class = 'axis-label chart-clickable';
       }
       svgEl.appendChild(svgNode('text', attrs, row.month.slice(5) + '月'));
     }
@@ -331,16 +440,25 @@ function renderTrendChart(el, rows) {
 // ---- 覆盖率仪表条 ----
 function renderCoverage(el, k) {
   el.classList.remove('donut-chart');
+  // 只保留口径清晰的三个比率，并写明分子/分母；版本覆盖跨实体且可超 100%，已移除
   const items = [
-    { label: '排期覆盖率', value: k.scheduleRate, sub: `${k.scheduledOrders} / ${k.acceptedOrders} 单`, color: '#1890ff' },
-    { label: '立项率', value: k.projectRate, sub: `${k.projects} / ${k.scheduledOrders} 单`, color: '#52c41a' },
-    { label: '需规版本覆盖', value: k.specVersionCoverage, sub: '已归档需规的排期版本占比', color: '#722ed1' },
-    { label: '需求点排期率', value: k.pointScheduleRate, sub: `${k.scheduledPoints} / ${k.points} 点`, color: '#fa8c16' }
+    {
+      label: '排期覆盖率', value: k.scheduleRate, sub: `${k.scheduledOrders} / ${k.acceptedOrders} 单`,
+      tip: '已排期需求单数 ÷ 受理需求单数', color: '#1890ff'
+    },
+    {
+      label: '立项率', value: k.projectRate, sub: `${k.projects} / ${k.scheduledOrders} 单`,
+      tip: '立项需求单数 ÷ 已排期需求单数', color: '#52c41a'
+    },
+    {
+      label: '需求点排期率', value: k.pointScheduleRate, sub: `${k.scheduledPoints} / ${k.points} 点`,
+      tip: '已排期需求点数 ÷ 需求点数', color: '#fa8c16'
+    }
   ];
   el.innerHTML = items.map(it => `
-    <div class="gauge-row">
+    <div class="gauge-row" title="${dashAttr(it.tip)}">
       <div class="gauge-head"><span>${esc(it.label)}</span><b>${it.value}%</b></div>
       <div class="gauge-track"><div class="gauge-fill" style="width:${Math.min(100, Math.max(0, it.value))}%;background:${it.color}"></div></div>
-      <div class="gauge-sub">${esc(it.sub)}</div>
+      <div class="gauge-sub">${esc(it.sub)} · ${esc(it.tip)}</div>
     </div>`).join('');
 }

@@ -703,7 +703,7 @@ a.file-link:hover, a.order-link:hover {
 .dash-range{font-size:13px;color:#555;font-weight:500}
 .dash-note{font-size:12px;color:#999;margin-left:auto;max-width:560px;line-height:1.6}
 
-.kpi-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:14px;margin-bottom:18px}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:14px;margin-bottom:18px}
 .kpi-card{position:relative;background:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 2px 10px rgba(0,0,0,.06);border-top:3px solid #1890ff;overflow:hidden;transition:transform .2s,box-shadow .2s;min-height:118px}
 .kpi-card:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.10)}
 .kpi-loading{color:#999;font-size:13px;border-top-color:#d9d9d9}
@@ -719,6 +719,11 @@ a.file-link:hover, a.order-link:hover {
 .kpi-sub{font-size:12px;color:#999;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 .dash-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.dash-grid--two{grid-template-columns:repeat(2,1fr)}
+.dash-grid--one{grid-template-columns:1fr}
+.dash-custom-btn.active{background:#1890ff;border-color:#1890ff;color:#fff;font-weight:600}
+.dash-section-title{font-size:14px;font-weight:600;color:#555;margin:22px 0 12px;padding-left:10px;border-left:3px solid #1890ff}
+.dash-section-title:first-child{margin-top:4px}
 .dash-card{background:#fff;border-radius:10px;padding:18px 20px;box-shadow:0 2px 10px rgba(0,0,0,.06);min-height:240px;min-width:0}
 .dash-card.span2{grid-column:span 2}
 .dash-card h3{font-size:15px;font-weight:600;color:#333;margin-bottom:16px;padding-left:10px;border-left:3px solid #13c2c2}
@@ -738,6 +743,8 @@ a.file-link:hover, a.order-link:hover {
 .chart-legend span{display:inline-flex;align-items:center;gap:5px}
 .chart-legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
 .axis-label{font-size:11px;fill:#999}
+.bar-value-label,.trend-value-label{font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.dept-bar-svg{max-width:none!important}
 
 .bar-group{margin-bottom:14px}
 .bar-group-title{font-size:13px;color:#555;font-weight:600;margin-bottom:6px}
@@ -775,7 +782,11 @@ a.file-link:hover, a.order-link:hover {
 }
 @media(max-width:1100px){
   .dash-grid{grid-template-columns:repeat(2,1fr)}
+  .dash-grid--one{grid-template-columns:1fr}
   .dash-card.span2{grid-column:span 2}
+}
+@media(max-width:900px){
+  .dash-grid--two{grid-template-columns:1fr}
 }
 @media(max-width:720px){
   .kpi-grid{grid-template-columns:repeat(2,1fr)}

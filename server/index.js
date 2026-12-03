@@ -98,6 +98,7 @@ ensureUploadDirs();
 // ============================================================
 // 路由注册
 // ============================================================
+require('./routes/dashboard')(app);
 require('./routes/orders')(app);
 require('./routes/meetings')(app);
 require('./routes/schedules')(app);

@@ -12,6 +12,7 @@ const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
 const { getUploadBaseDir } = require('../paths');
+const { STAGE_LABELS, orderStageSql } = require('../workflow-stages');
 
 /** 并发安全的临时文件名：时间戳 + 随机串，避免同一时刻的下载互相覆盖或误删 */
 function tempFileName(prefix, ext) {
@@ -255,6 +256,13 @@ module.exports = function (app) {
       pointsByOrder.get(p.order_id).push(p);
     }
     const allPoints = [...pointsByOrder.values()].flat();
+    // 工作流阶段按关联数据派生（已排期含部分排期），与概览/下钻共用同一定义
+    const stageById = new Map();
+    for (const row of selectByIn(db,
+      `SELECT id, ${orderStageSql('requirement_orders')} AS stage FROM requirement_orders WHERE id IN (__IDS__)`,
+      orders.map(o => o.id))) {
+      stageById.set(row.id, row.stage);
+    }
     const schedByPoint = new Map();
     for (const s of selectByIn(db, `SELECT cs.*, cm.meeting_name, cm.meeting_date FROM ccb_schedules cs JOIN ccb_meetings cm ON cs.meeting_id=cm.id WHERE cs.point_id IN (__IDS__) ORDER BY cs.point_id, cs.id`, allPoints.map(p => p.id))) {
       // 与原先的单条查询一致：一个需求点只取第一条排期
@@ -267,7 +275,8 @@ module.exports = function (app) {
       if (points.length === 0) {
         rows.push(Object.assign({
           '需求单编号': o.order_number, '需求单名称': o.name, '业务部门': o.department || '', '关联部门': o.related_departments || '',
-          '提出人': o.proposer || '', '提出日期': o.propose_date || '', '提出背景': o.background || '', '业务上线预期': o.business_launch_date || '',
+          '提出人': o.proposer || '', '提出日期': o.propose_date || '', '状态': STAGE_LABELS[stageById.get(o.id)] || '',
+          '提出背景': o.background || '', '业务上线预期': o.business_launch_date || '',
           '需求点编号': '', '需求点描述': '', '涉及系统': '', '上线版本': '', 'CCB会议': '', '排期日期': ''
         }, projCols));
       } else {
@@ -275,7 +284,8 @@ module.exports = function (app) {
           const sche = schedByPoint.get(p.id);
           rows.push(Object.assign({
             '需求单编号': o.order_number, '需求单名称': o.name, '业务部门': o.department || '', '关联部门': o.related_departments || '',
-            '提出人': o.proposer || '', '提出日期': o.propose_date || '', '提出背景': o.background || '', '业务上线预期': o.business_launch_date || '',
+            '提出人': o.proposer || '', '提出日期': o.propose_date || '', '状态': STAGE_LABELS[stageById.get(o.id)] || '',
+            '提出背景': o.background || '', '业务上线预期': o.business_launch_date || '',
             '需求点编号': p.point_number, '需求点描述': p.description,
             '涉及系统': sche ? sche.system : (p.system || ''), '上线版本': sche ? sche.version : (p.version || ''),
             'CCB会议': sche ? sche.meeting_name : '',

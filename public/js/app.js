@@ -12,7 +12,8 @@
 // 全局状态
 // ============================================================
 const state = {
-  currentPage: 'orders', orders: [], currentOrder: null, meetings: [],
+  currentPage: 'dashboard', dashboardPeriod: 'year', dashboardData: null,
+  orders: [], currentOrder: null, meetings: [],
   editingOrderId: null, editingPointId: null, editingMeetingId: null, editingScheduleId: null,
   orderPage: 1, schedulePage: 1, specPage: 1,
   ledgerPage: 1, ledgerTab: 'ledger-discipline', editingLedgerId: null,
@@ -24,6 +25,15 @@ const state = {
 // 页面模块均通过 <script> 标签加载到全局作用域，
 // 此处负责将它们的函数注册到 window（供 HTML onclick 属性调用）
 // ============================================================
+
+// ---- dashboard.js ----
+window.loadDashboard = loadDashboard;
+window.setDashboardPeriod = setDashboardPeriod;
+window.exportDashboard = exportDashboard;
+window.openDrilldown = openDrilldown;
+window.loadDrilldown = loadDrilldown;
+window.gotoDrilldownPage = gotoDrilldownPage;
+window.exportDrilldown = exportDrilldown;
 
 // ---- api.js ----
 window.logout = logout;

@@ -4,20 +4,22 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>我的工作平台</title>
-<link rel="stylesheet" href="/css/style.css">
+<link rel="stylesheet" href="/css/style.css?v=2.8.0">
 </head>
 <body>
 <div id="toast-container" class="toast-container"></div>
 
 <!-- Top Navigation -->
-<nav class="top-nav" data-page="orders">
+<nav class="top-nav" data-page="dashboard">
   <div class="brand">📋 我的工作平台 <span>MY WORKSPACE</span></div>
   <div class="nav-items">
-    <div class="nav-item active" data-page="orders" onclick="navigate('orders')">📄 需求单管理</div>
+    <div class="nav-item active" data-page="dashboard" onclick="navigate('dashboard')">📊 数据概览</div>
+    <div class="nav-item" data-page="orders" onclick="navigate('orders')">📄 需求单管理</div>
     <div class="nav-item" data-page="meetings" onclick="navigate('meetings')">📅 排期管理</div>
     <div class="nav-item" data-page="files" onclick="navigate('files')">📎 流转文件</div>
     <div class="nav-item" data-page="specs" onclick="navigate('specs')">📋 需规归档</div>
     <div class="nav-item" data-page="ledgers" onclick="navigate('ledgers')">🗂️ 工作台账</div>
+    <div class="nav-item" data-page="dbinspect" onclick="navigate('dbinspect')">🗃️ 源表查询</div>
     <div class="nav-item" data-page="config" onclick="navigate('config')">⚙️ 参数配置</div>
   </div>
   <div class="nav-tools">
@@ -30,13 +32,69 @@
 </nav>
 
 <main class="main-content">
+<!-- Dashboard Page -->
+<div id="page-dashboard" class="page-content" style="display:block">
+  <div class="page-header">
+    <h2>📊 数据概览</h2>
+    <p>关键指标、部门分布与趋势一览 · 数据仅供内部参考</p>
+  </div>
+
+  <div class="dash-toolbar">
+    <div class="dash-period">
+      <button class="dash-period-btn active" data-period="year" onclick="setDashboardPeriod('year')">本年度</button>
+      <button class="dash-period-btn" data-period="month" onclick="setDashboardPeriod('month')">本月</button>
+      <button class="dash-period-btn" data-period="all" onclick="setDashboardPeriod('all')">全部</button>
+    </div>
+    <span id="dash-range" class="dash-range"></span>
+    <button class="btn btn-sm btn-export" onclick="exportDashboard()" title="导出当前周期全部图表数据">📥 导出概览</button>
+    <span class="dash-note">点击图表可下钻查看明细。口径：按需求单提出日期统计受理；已排期指本期受理单中已有排期记录的需求单。需规文档按版本统计，不受周期过滤。</span>
+  </div>
+
+  <div id="dash-kpis" class="kpi-grid">
+    <div class="kpi-card kpi-loading">加载中...</div>
+  </div>
+
+  <div id="dash-empty" class="empty-state" style="display:none">
+    <div class="icon">📊</div><p>当前周期暂无数据</p>
+    <p style="font-size:12px;color:#999;margin-top:4px">可切换「本年度 / 全部」查看其它周期</p>
+  </div>
+
+  <div class="dash-grid">
+    <section class="dash-card span2">
+      <h3>🏢 部门需求受理与排期</h3>
+      <div id="chart-department" class="dash-chart"><div class="loading">加载中...</div></div>
+    </section>
+    <section class="dash-card span2">
+      <h3>📈 月度受理趋势（已排期对比）</h3>
+      <div id="chart-trend" class="dash-chart"><div class="loading">加载中...</div></div>
+    </section>
+    <section class="dash-card">
+      <h3>📋 需规文档 · 按版本</h3>
+      <div id="chart-spec" class="dash-chart"><div class="loading">加载中...</div></div>
+    </section>
+    <section class="dash-card">
+      <h3>⚙️ 涉及系统 Top 8</h3>
+      <div id="chart-systems" class="dash-chart"><div class="loading">加载中...</div></div>
+    </section>
+    <section class="dash-card">
+      <h3>🎯 排期与立项覆盖</h3>
+      <div id="chart-coverage" class="dash-chart"><div class="loading">加载中...</div></div>
+    </section>
+    <section class="dash-card">
+      <h3>🏷️ 工作流阶段分布</h3>
+      <p class="chart-hint">已排期含部分排期；同一需求单按已达最高阶段归类</p>
+      <div id="chart-status" class="dash-chart"><div class="loading">加载中...</div></div>
+    </section>
+  </div>
+</div>
+
 <!-- Orders Page -->
-<div id="page-orders" class="page-content" style="display:block">
+<div id="page-orders" class="page-content" style="display:none">
   <!-- 标题行 + 操作按钮 -->
-  <div class="orders-header">
+  <div class="page-header">
     <div class="orders-header-left">
       <h2>📄 需求单管理</h2>
-      <span id="filter-result-info" style="font-size:13px;color:#999"></span>
+      <span id="filter-result-info" class="result-info"></span>
     </div>
     <div class="orders-header-right">
       <button class="btn btn-primary" onclick="showCreateOrder()" title="创建一个新的需求单，填写编号、名称、部门、提出人等信息">📄 新建</button>
@@ -132,16 +190,16 @@
   </div>
   <!-- Tab: 会议管理 -->
   <div id="tab-meeting-mgmt" class="tab-content" style="display:block">
-    <div class="toolbar" style="flex-wrap:wrap;gap:8px;display:flex;align-items:center">
+    <div class="toolbar">
       <button class="btn btn-primary" onclick="showCreateMeeting()" title="创建一个排期会议，填写会议名称和日期，后续进行需求点排期">＋ 新建排期会议</button>
-      <input type="text" id="mtg-keyword" placeholder="🔍 会议名称/备注" style="padding:5px 8px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px;min-width:150px" onkeydown="if(event.key==='Enter')loadMeetings(1)">
-      <input type="date" id="mtg-date-from" title="开始日期" style="padding:5px 8px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px">
+      <input type="text" id="mtg-keyword" placeholder="🔍 会议名称/备注" class="control-sm control-wide" onkeydown="if(event.key==='Enter')loadMeetings(1)">
+      <input type="date" id="mtg-date-from" title="开始日期" class="control-sm">
       <span style="color:#999">~</span>
-      <input type="date" id="mtg-date-to" title="结束日期" style="padding:5px 8px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px">
+      <input type="date" id="mtg-date-to" title="结束日期" class="control-sm">
       <label style="display:inline-flex;align-items:center;gap:4px;font-size:13px;cursor:pointer"><input type="checkbox" id="mtg-ccb-only"> 仅显示CCB会议</label>
       <button class="btn btn-sm" onclick="loadMeetings(1)">🔍 查询</button>
       <button class="btn btn-sm" onclick="resetMeetingFilter()">↻ 重置</button>
-      <span id="meeting-result-info" style="font-size:13px;color:#999;margin-left:8px"></span>
+      <span id="meeting-result-info" class="result-info"></span>
     </div>
     <div id="meetings-list"></div>
     <div id="meetings-pagination" class="pagination"></div>
@@ -175,7 +233,7 @@
 <div id="page-files" class="page-content" style="display:none">
   <div class="page-header">
     <h2>📎 流转文件管理</h2>
-    <span id="file-result-info" style="font-size:13px;color:#999;margin-left:12px"></span>
+    <span id="file-result-info" class="result-info"></span>
     <p>跨需求单统一管理流转文件，支持下载和筛选</p>
   </div>
   <div class="tab-bar file-type-tabs" style="margin-bottom:12px">
@@ -244,8 +302,8 @@
       <span style="font-size:12px">💡 文件直接放入版本文件夹即可，扫描规则：含「评审/纪要」（或旧 meetings 目录）→ 评审会议纪要，PDF → 签字扫描件，其余 Word/Office 文件 → word版本；每个文件只保留一条归档记录，重复扫描按当前规则覆盖旧记录。<br>🚫 除纪要外，文件名必须包含配置中的<b>系统名或系统别名</b>，否则跳过不归档（不产生 "-" 之类的非真实系统）；文件名含<b>部门名</b>时，该系统下只关联该部门提出的需求单。</span>
     </div>
 
-    <div class="toolbar" style="margin-bottom:16px">
-      <select id="spec-version-filter" style="padding:5px 8px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px;min-width:150px">
+    <div class="toolbar">
+      <select id="spec-version-filter" class="control-sm control-wide">
         <option value="">全部版本</option>
       </select>
       <button class="btn btn-primary" onclick="scanSpecDocs()">🔍 扫描目录</button>
@@ -253,7 +311,7 @@
         <button onclick="expandAllTree()" title="展开全部">⊞ 全部展开</button>
         <button onclick="collapseAllTree()" title="收起全部">⊟ 全部收起</button>
       </span>
-      <span id="spec-result-info" style="font-size:13px;color:#999;margin-left:12px"></span>
+      <span id="spec-result-info" class="result-info"></span>
     </div>
     <div id="specs-container">
       <div id="specs-empty-state" style="display:none">
@@ -265,7 +323,7 @@
 
   <!-- Tab: 文档查询 -->
   <div id="tab-spec-query" class="tab-content" style="display:none">
-    <div class="toolbar" style="flex-wrap:wrap;gap:8px;display:flex;align-items:center">
+    <div class="toolbar">
       <select id="sq-group" onchange="loadSpecQuery(1)" style="padding:5px 8px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px;min-width:130px">
         <option value="version" selected>按版本分组</option>
         <option value="department">按部门分组</option>
@@ -285,9 +343,9 @@
       <select id="sq-project" style="padding:5px 8px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px;min-width:120px;max-width:200px">
         <option value="">全部项目</option>
       </select>
-      <input type="text" id="sq-keyword" placeholder="🔍 文件名关键字" style="padding:5px 8px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px;min-width:150px">
+      <input type="text" id="sq-keyword" placeholder="🔍 文件名关键字" class="control-sm control-wide">
       <button class="btn btn-primary" onclick="loadSpecQuery(1)">🔍 查询</button>
-      <span id="sq-result-info" style="font-size:13px;color:#999;margin-left:8px"></span>
+      <span id="sq-result-info" class="result-info"></span>
     </div>
     <div class="table-container" style="margin-top:12px">
       <table id="sq-table"><thead><tr>
@@ -308,10 +366,10 @@
     <div class="tab-item active" data-tab="ledger-discipline" onclick="switchLedgerTab('ledger-discipline')">纪检台账</div>
     <div class="tab-item" data-tab="ledger-bm" onclick="switchLedgerTab('ledger-bm')">BM台账</div>
   </div>
-  <div class="toolbar" style="justify-content:space-between">
+  <div class="toolbar toolbar-between">
     <div style="display:flex;align-items:center;gap:12px">
       <strong id="ledger-tab-title" style="font-size:15px">纪检台账</strong>
-      <span id="ledger-result-info" style="font-size:13px;color:#999"></span>
+      <span id="ledger-result-info" class="result-info"></span>
     </div>
     <div style="display:flex;gap:8px">
       <button class="btn btn-primary" onclick="showCreateLedger()">＋ 新建</button>
@@ -372,7 +430,7 @@
     <div class="tab-item" data-tab="config-system" onclick="switchConfigTab('config-system')">🔧 系统配置</div>
   </div>
   <div id="tab-config-business" class="tab-content" style="display:block">
-    <p style="font-size:13px;color:#999;margin:0 0 12px;padding:8px 12px;background:#fffbe6;border:1px solid #ffe58f;border-radius:6px">💡 每项可<b>按住 ⠿ 拖拽调整顺序</b>，顺序即时保存，影响下拉选项展示和归档树的版本排序。<b>部门/项目/上线版本</b>可点「修改」改名，并自行选择是否同步更新历史数据（旧名自动保留为匹配别名，版本旧目录仍可扫描）；<b>系统/文件类型不支持改名</b>，需替换请删除旧项后新增并自行核对历史数据；<b>系统别名</b>只影响后续目录扫描，可点「修改」直接编辑。</p>
+    <p class="notice">💡 每项可<b>按住 ⠿ 拖拽调整顺序</b>，顺序即时保存，影响下拉选项展示和归档树的版本排序。<b>部门/项目/上线版本</b>可点「修改」改名，并自行选择是否同步更新历史数据（旧名自动保留为匹配别名，版本旧目录仍可扫描）；<b>系统/文件类型不支持改名</b>，需替换请删除旧项后新增并自行核对历史数据；<b>系统别名</b>只影响后续目录扫描，可点「修改」直接编辑。</p>
     <div class="config-accordion">
     <div class="config-group">
       <div class="config-group-header" onclick="toggleConfigGroup(this)">
@@ -415,7 +473,7 @@
         <div><span id="config-system_alias-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
       </div>
       <div class="config-group-body" id="config-body-system_alias">
-        <p style="font-size:13px;color:#999;margin-bottom:12px">格式：<code>标准系统名=别名1,别名2</code>，例如 <code>清算系统=清算,清算平台</code>。扫描需规目录时，文件名含别名即自动匹配到该标准系统（不影响手动匹配与查询下拉）。支持「修改」，仅影响后续扫描。</p>
+        <p class="hint-text">格式：<code>标准系统名=别名1,别名2</code>，例如 <code>清算系统=清算,清算平台</code>。扫描需规目录时，文件名含别名即自动匹配到该标准系统（不影响手动匹配与查询下拉）。支持「修改」，仅影响后续扫描。</p>
       </div>
     </div>
     <div class="config-group">
@@ -424,7 +482,7 @@
         <div><span id="config-template-status" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
       </div>
       <div class="config-group-body" id="config-body-template">
-        <p style="font-size:13px;color:#999;margin-bottom:12px">上传 Word 模板文件（.docx），用于自动生成需求意向书及评估表。模板中使用 [需求单编号]、[需求单名称]、[会议日期]、[涉及系统]、[排期版本]、[提出背景]、[需求点描述] 作为占位符。</p>
+        <p class="hint-text">上传 Word 模板文件（.docx），用于自动生成需求意向书及评估表。模板中使用 [需求单编号]、[需求单名称]、[会议日期]、[涉及系统]、[排期版本]、[提出背景]、[需求点描述] 作为占位符。</p>
         <div id="template-status" style="padding:10px 14px;background:#f6ffed;border:1px solid #b7eb8f;border-radius:6px;margin-bottom:12px;font-size:14px;display:none"></div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
           <input type="file" id="template-upload-input" accept=".docx" style="flex:1;min-width:200px;padding:6px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px">
@@ -443,7 +501,7 @@
         <div><span style="font-size:12px;color:#999;margin-right:12px" id="nav-modules-status"></span><span class="arrow">▼</span></div>
       </div>
       <div class="config-group-body" id="config-body-nav">
-        <p style="font-size:13px;color:#999;margin:0 0 12px;padding:8px 12px;background:#fffbe6;border:1px solid #ffe58f;border-radius:6px">勾选需要在顶部导航栏显示的模块，保存后立即生效，配置全局共用。<b>参数配置</b>始终保留，避免隐藏后无法从界面改回。</p>
+        <p class="notice">勾选需要在顶部导航栏显示的模块，保存后立即生效，配置全局共用。<b>参数配置</b>始终保留，避免隐藏后无法从界面改回。</p>
         <div id="nav-modules-list" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"></div>
         <button class="btn btn-sm btn-primary" onclick="saveNavModules()" title="保存导航菜单显示设置，立即生效">💾 保存设置</button>
       </div>
@@ -454,7 +512,7 @@
         <div><span style="font-size:12px;color:#999;margin-right:12px" id="path-save-status"></span><span class="arrow">▼</span></div>
       </div>
       <div class="config-group-body" id="config-body-paths">
-	        <p style="font-size:13px;color:#999;margin-bottom:12px">修改后立即生效，data目录变更需重启服务。留空表示使用默认路径。</p>
+	        <p class="hint-text">修改后立即生效，data目录变更需重启服务。留空表示使用默认路径。</p>
 	        <div class="form-group">
 	          <label>数据存储目录</label>
 	          <div style="display:flex;gap:8px">
@@ -504,7 +562,7 @@
         <div><span style="font-size:12px;color:#999;margin-right:12px">用户名 admin</span><span class="arrow">▼</span></div>
       </div>
       <div class="config-group-body" id="config-body-password">
-        <p style="font-size:13px;color:#999;margin-bottom:12px">修改后立即生效，所有已登录会话（包括其它机器）将失效并需重新登录。出于安全考虑，系统不显示当前口令。</p>
+        <p class="hint-text">修改后立即生效，所有已登录会话（包括其它机器）将失效并需重新登录。出于安全考虑，系统不显示当前口令。</p>
         <div class="form-row">
           <div class="form-group"><label>当前口令</label><input type="password" id="pwd-current" class="form-control" placeholder="请输入当前口令" autocomplete="current-password"></div>
           <div class="form-group"><label>新口令（至少 6 位）</label><input type="password" id="pwd-new" class="form-control" placeholder="请输入新口令" autocomplete="new-password"></div>
@@ -512,7 +570,7 @@
         <div class="form-group"><label>确认新口令</label><input type="password" id="pwd-confirm" class="form-control" placeholder="再次输入新口令" autocomplete="new-password"></div>
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
           <button class="btn btn-primary" onclick="changePassword()" title="修改访问口令，立即生效">修改口令</button>
-          <span id="pwd-change-status" style="font-size:13px;color:#999"></span>
+          <span id="pwd-change-status" class="result-info"></span>
         </div>
       </div>
     </div>
@@ -522,23 +580,35 @@
         <div><span id="backup-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
       </div>
       <div class="config-group-body" id="config-body-backup">
-        <p style="font-size:13px;color:#999;margin-bottom:12px">备份包含数据库一致性快照与 <code>config.json</code>；可勾选同时备份上传文件。备份存放在数据目录下 <code>backups\</code>，可下载保存到其它机器。改名、批量导入等操作前建议先备份。</p>
+        <p class="hint-text">备份包含数据库一致性快照与 <code>config.json</code>；可勾选同时备份上传文件。备份存放在数据目录下 <code>backups\</code>，可下载保存到其它机器。改名、批量导入等操作前建议先备份。</p>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px;cursor:pointer"><input type="checkbox" id="backup-include-uploads"> 同时备份上传文件（可能较大）</label>
           <button class="btn btn-primary" onclick="createBackup()" title="创建一份新的数据备份">💾 立即备份</button>
           <button class="btn btn-sm" onclick="loadBackups()">↻ 刷新列表</button>
-          <span id="backup-status" style="font-size:13px;color:#999"></span>
+          <span id="backup-status" class="result-info"></span>
         </div>
         <div id="backup-list"></div>
       </div>
     </div>
+    </div>
+  </div>
+</div>
+
+<!-- Source Table Inspect Page -->
+<div id="page-dbinspect" class="page-content" style="display:none">
+  <div class="page-header">
+    <div class="orders-header-left">
+      <div><h2>🗃️ 源表查询（只读）</h2><p>只读查看底层数据表，支持筛选、分页与导出</p></div>
+    </div>
+  </div>
+  <div class="config-accordion">
     <div class="config-group">
       <div class="config-group-header" onclick="toggleConfigGroup(this)">
         <span class="title">🗃️ 源表查询（只读）</span>
         <div><span id="db-inspect-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
       </div>
       <div class="config-group-body" id="config-body-db-inspect">
-        <p style="font-size:13px;color:#999;margin-bottom:12px">直接查看本系统 SQLite 数据库的底层数据表，用于数据核对与排障。<b>全程只读</b>：不提供 SQL 输入框，服务端按表/字段白名单查询，不会影响业务数据。</p>
+        <p class="hint-text">直接查看本系统 SQLite 数据库的底层数据表，用于数据核对与排障。<b>全程只读</b>：不提供 SQL 输入框，服务端按表/字段白名单查询，不会影响业务数据。</p>
         <div class="filter-bar" style="margin-bottom:12px">
           <div class="filter-row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
             <select id="db-inspect-table" class="form-control" style="min-width:160px" onchange="onDbInspectTableChange()"></select>
@@ -552,13 +622,12 @@
             <button class="btn btn-primary btn-sm" onclick="dbInspectQuery(1)">🔍 查询</button>
             <button class="btn btn-sm" onclick="dbInspectReset()">↻ 重置</button>
             <button class="btn btn-export btn-sm" onclick="dbInspectExport()" title="导出当前筛选结果（最多 2000 行）">📥 导出 Excel</button>
-            <span id="db-inspect-status" style="font-size:13px;color:#999"></span>
+            <span id="db-inspect-status" class="result-info"></span>
           </div>
         </div>
-        <div id="db-inspect-result" class="table-container" style="max-height:520px;overflow:auto"><div style="padding:20px;text-align:center;color:#999">请选择数据表并点击「查询」</div></div>
+        <div id="db-inspect-result" class="table-container table-scroll"><div class="empty-state"><div class="icon">🗃️</div><p>请选择数据表并点击「查询」</p></div></div>
         <div id="db-inspect-pagination" class="pagination"></div>
       </div>
-    </div>
     </div>
   </div>
 </div>
@@ -627,6 +696,25 @@
   </div>
 </div></div>
 
+<!-- 数据概览下钻明细弹窗 -->
+<div id="drilldown-modal" class="modal-overlay"><div class="modal modal-lg">
+  <div class="modal-header">
+    <h3 id="drilldown-title">明细</h3>
+    <div style="display:flex;align-items:center;gap:8px">
+      <button class="modal-close" onclick="closeModal('drilldown-modal')">×</button>
+    </div>
+  </div>
+  <div class="modal-body">
+    <div id="drilldown-summary" class="drilldown-summary"></div>
+    <div class="table-container"><table id="drilldown-table" class="drilldown-table"></table></div>
+    <div id="drilldown-pagination" class="pagination drilldown-pagination"></div>
+  </div>
+  <div class="modal-footer">
+    <button class="btn" onclick="closeModal('drilldown-modal')">关闭</button>
+    <button class="btn btn-export" onclick="exportDrilldown()">📥 导出当前明细</button>
+  </div>
+</div></div>
+
 <!-- Point Modal -->
 <div id="point-modal" class="modal-overlay"><div class="modal modal-point">
   <div class="modal-header"><h3 id="point-modal-title">添加需求点</h3>
@@ -642,7 +730,7 @@
       </label>
       <div style="display:flex;gap:8px;align-items:center">
         <input type="text" id="point-sub-batch" class="form-control" placeholder="留空 = 无子单" style="max-width:120px">
-        <span id="point-batch-preview" style="font-size:13px;color:#999"></span>
+        <span id="point-batch-preview" class="result-info"></span>
       </div>
     </div>
     <div class="form-group point-desc-group"><label>描述 <span class="required">*</span><span id="point-desc-count" class="point-desc-count">0 字 · 1 行</span></label><textarea id="point-description" name="description" class="form-control" required placeholder="可分行填写多条要求；内容较长时点击右上角「放大编辑」"></textarea></div>
@@ -873,27 +961,28 @@
 
 <footer class="app-footer">
   <div class="footer-content">
-    <span>我的工作平台 v2.5.0</span>
+    <span>我的工作平台 v2.8.0</span>
     <span>创作者：Yu by AI</span>
-    <span>发布日期：2026-12-02</span>
+    <span>发布日期：2026-12-03</span>
   </div>
   <div class="footer-note">🔒 本地部署 · 数据仅存本机 · 不联网</div>
   <div class="security-notice">严禁处理涉密信息</div>
 </footer>
-<script src="/js/api.js?v=2.5.0"></script>
-<script src="/js/components.js?v=2.5.0"></script>
-<script src="/js/features/renderers.js?v=2.5.0"></script>
-<script src="/js/features/preferences.js?v=2.5.0"></script>
-<script src="/js/features/navigation.js?v=2.5.0"></script>
-<script src="/js/pages/config.js?v=2.5.0"></script>
-<script src="/js/pages/orders.js?v=2.5.0"></script>
-<script src="/js/pages/meetings.js?v=2.5.0"></script>
-<script src="/js/pages/schedules.js?v=2.5.0"></script>
-<script src="/js/pages/files.js?v=2.5.0"></script>
-<script src="/js/pages/specs.js?v=2.5.0"></script>
-<script src="/js/pages/ledgers.js?v=2.5.0"></script>
-<script src="/js/features/search.js?v=2.5.0"></script>
-<script src="/js/features/import-export.js?v=2.5.0"></script>
-<script src="/js/app.js?v=2.5.0"></script>
+<script src="/js/api.js?v=2.8.0"></script>
+<script src="/js/components.js?v=2.8.0"></script>
+<script src="/js/features/renderers.js?v=2.8.0"></script>
+<script src="/js/features/preferences.js?v=2.8.0"></script>
+<script src="/js/features/navigation.js?v=2.8.0"></script>
+<script src="/js/pages/config.js?v=2.8.0"></script>
+<script src="/js/pages/orders.js?v=2.8.0"></script>
+<script src="/js/pages/meetings.js?v=2.8.0"></script>
+<script src="/js/pages/schedules.js?v=2.8.0"></script>
+<script src="/js/pages/files.js?v=2.8.0"></script>
+<script src="/js/pages/specs.js?v=2.8.0"></script>
+<script src="/js/pages/ledgers.js?v=2.8.0"></script>
+<script src="/js/features/search.js?v=2.8.0"></script>
+<script src="/js/features/import-export.js?v=2.8.0"></script>
+<script src="/js/pages/dashboard.js?v=2.8.0"></script>
+<script src="/js/app.js?v=2.8.0"></script>
 </body>
 </html>

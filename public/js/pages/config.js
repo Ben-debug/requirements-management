@@ -24,11 +24,13 @@ async function loadDropdowns() {
 
 // ---- 导航菜单显示模块 ----
 const NAV_MODULE_LABELS = {
+  dashboard: '📊 数据概览（始终显示）',
   orders: '📄 需求单管理',
   meetings: '📅 排期管理',
   files: '📎 流转文件',
   specs: '📋 需规归档',
   ledgers: '🗂️ 工作台账',
+  dbinspect: '🗃️ 源表查询（只读）',
   config: '⚙️ 参数配置（始终显示）'
 };
 
@@ -39,7 +41,7 @@ async function loadNavModules() {
     const d = await api('/api/nav-modules');
     const selected = d.data || [];
     list.innerHTML = Object.keys(NAV_MODULE_LABELS).map(key => {
-      const locked = key === 'config';
+      const locked = key === 'config' || key === 'dashboard';
       const checked = locked || selected.includes(key);
       return `<label class="nav-module-item${locked ? ' disabled' : ''}"><input type="checkbox" data-module="${key}"${checked ? ' checked' : ''}${locked ? ' disabled' : ''}> ${esc(NAV_MODULE_LABELS[key])}</label>`;
     }).join('');
@@ -84,7 +86,7 @@ async function loadConfig() {
       if (count) count.textContent = `${items.length}项`;
       if (!body) return;
       if (!items.length) {
-        body.innerHTML = hint + '<div class="config-item"><span style="color:#999">暂无配置</span></div><div style="margin-top:8px"><button class="btn btn-sm btn-primary" onclick="showAddConfig(\'' + cat + '\')">＋ 添加</button></div>';
+        body.innerHTML = hint + '<div class="empty-state"><div class="icon">⚙️</div><p>暂无配置</p></div><div style="margin-top:8px"><button class="btn btn-sm btn-primary" onclick="showAddConfig(\'' + cat + '\')">＋ 添加</button></div>';
         return;
       }
       const editable = ['system_alias', 'department', 'project', 'version'].indexOf(cat) !== -1;
@@ -456,7 +458,7 @@ async function loadBackups() {
     if (countEl) countEl.textContent = items.length + ' 份';
     if (statusEl) statusEl.textContent = '';
     if (!items.length) {
-      listEl.innerHTML = '<div style="padding:16px;color:#999;text-align:center;background:#fafafa;border-radius:6px">暂无备份</div>';
+      listEl.innerHTML = '<div class="empty-state"><div class="icon">💾</div><p>暂无备份</p></div>';
       return;
     }
     listEl.innerHTML = items.map(b => {
@@ -588,7 +590,7 @@ function renderDbInspectResult(r) {
   const pager = document.getElementById('db-inspect-pagination');
   if (!box) return;
   if (!r || !r.items || !r.items.length) {
-    box.innerHTML = '<div style="padding:20px;text-align:center;color:#999">没有匹配的记录</div>';
+    box.innerHTML = '<div class="empty-state"><div class="icon">🔍</div><p>没有匹配的记录</p></div>';
     if (pager) pager.innerHTML = '';
     return;
   }

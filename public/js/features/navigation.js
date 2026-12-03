@@ -8,15 +8,16 @@ let visibleNavModules = null;
 
 function applyNavVisibility(modules) {
   const picked = new Set(Array.isArray(modules) ? modules : []);
-  picked.add('config');  // 参数配置始终保留，避免隐藏后无法从界面恢复
-  visibleNavModules = ['orders', 'meetings', 'files', 'specs', 'ledgers', 'config'].filter(m => picked.has(m));
+  picked.add('config');    // 参数配置始终保留，避免隐藏后无法从界面恢复
+  picked.add('dashboard'); // 数据概览是登录首页，始终显示
+  visibleNavModules = ['dashboard', 'orders', 'meetings', 'files', 'specs', 'ledgers', 'dbinspect', 'config'].filter(m => picked.has(m));
   document.querySelectorAll('.nav-item[data-page]').forEach(el => {
     el.style.display = visibleNavModules.includes(el.dataset.page) ? '' : 'none';
   });
 }
 
 function isNavModuleVisible(page) {
-  if (page === 'config') return true;
+  if (page === 'config' || page === 'dashboard') return true;
   if (!visibleNavModules) return true;  // 配置尚未加载时放行，避免首屏误跳转
   return visibleNavModules.includes(page);
 }
@@ -24,7 +25,7 @@ function isNavModuleVisible(page) {
 function getFirstVisibleModule() {
   const items = Array.from(document.querySelectorAll('.nav-item[data-page]'));
   const first = items.find(el => el.style.display !== 'none');
-  return first ? first.dataset.page : 'orders';
+  return first ? first.dataset.page : 'dashboard';
 }
 
 // ---- 页面导航 ----
@@ -39,11 +40,13 @@ function navigate(page) {
   document.querySelector('.top-nav').dataset.page = page;
   document.querySelectorAll('.page-content').forEach(e => e.style.display = 'none');
   document.getElementById(`page-${page}`).style.display = 'block';
-  if (page === 'orders') { state.orderPage = 1; loadOrders(); }
+  if (page === 'dashboard') loadDashboard();
+  else if (page === 'orders') { state.orderPage = 1; loadOrders(); }
   else if (page === 'meetings') { loadMeetings(); switchTab('meeting-mgmt'); }
   else if (page === 'files') loadFiles();
   else if (page === 'specs') { specPage = 1; loadSpecs(); }
   else if (page === 'ledgers') loadLedgers();
+  else if (page === 'dbinspect') loadDbInspectTables();
   else if (page === 'config') loadConfig();
   if (location.hash !== '#' + page) location.hash = '#' + page;
 }
@@ -72,7 +75,7 @@ function switchDetailTab(tab) {
 document.addEventListener('DOMContentLoaded', function () {
   // 首屏数据不等待导航配置：isNavModuleVisible 在配置未加载时放行，先渲染列表
   initPreferences();   // 先恢复排序/分组/每页条数，再触发首个列表请求
-  const initPage = location.hash && location.hash.slice(1) || 'orders';
+  const initPage = location.hash && location.hash.slice(1) || 'dashboard';
   api('/api/nav-modules').then(d => {
     applyNavVisibility(d.data);
     // 配置到达后若当前模块被隐藏，再回退到首个可见模块

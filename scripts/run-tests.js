@@ -2097,15 +2097,16 @@ test('T. 工作台账', '前端导航、页面与脚本已接入', () => {
 // ==================================================================
 // AF. 导航菜单配置
 // ==================================================================
-test('AF. 导航菜单配置', '默认只显示五个模块，工作台账默认隐藏', async () => {
+test('AF. 导航菜单配置', '默认显示六个模块，工作台账默认隐藏', async () => {
   await call('/api/nav-modules', {
     method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ modules: [] })
   });
   const r = (await call('/api/nav-modules')).json();
   assert.equal(r.success, true);
-  assert.deepEqual(r.data, ['orders', 'meetings', 'files', 'specs', 'config']);
+  assert.deepEqual(r.data, ['dashboard', 'orders', 'meetings', 'files', 'specs', 'config']);
   assert.ok(!r.data.includes('ledgers'), '工作台账默认应隐藏');
   assert.ok(r.data.includes('config'), '参数配置应始终可见');
+  assert.ok(r.data.includes('dashboard'), '数据概览首页应始终可见');
 });
 
 test('AF. 导航菜单配置', 'PUT 过滤未知模块、去重并强制保留参数配置', async () => {
@@ -2115,7 +2116,7 @@ test('AF. 导航菜单配置', 'PUT 过滤未知模块、去重并强制保留�
   });
   const d = r.json();
   assert.equal(d.success, true);
-  assert.deepEqual(d.data, ['orders', 'ledgers', 'config']);
+  assert.deepEqual(d.data, ['dashboard', 'orders', 'ledgers', 'config']);
   const again = (await call('/api/nav-modules')).json();
   assert.deepEqual(again.data, d.data, '配置应持久化');
 });
@@ -2124,11 +2125,25 @@ test('AF. 导航菜单配置', '空列表回退默认，非数组返回 400', as
   const empty = await call('/api/nav-modules', {
     method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ modules: [] })
   });
-  assert.deepEqual(empty.json().data, ['orders', 'meetings', 'files', 'specs', 'config']);
+  assert.deepEqual(empty.json().data, ['dashboard', 'orders', 'meetings', 'files', 'specs', 'config']);
   const bad = await call('/api/nav-modules', {
     method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ modules: 'orders' })
   });
   assert.equal(bad.status, 400);
+});
+
+test('AF. 导航菜单配置', '源表查询默认隐藏，可勾选后加入导航栏', async () => {
+  const fallback = (await call('/api/nav-modules')).json();
+  assert.ok(!fallback.data.includes('dbinspect'), '源表查询默认应隐藏');
+  const r = await call('/api/nav-modules', {
+    method: 'PUT', headers: jsonHeaders,
+    body: JSON.stringify({ modules: ['orders', 'dbinspect'] })
+  });
+  assert.deepEqual(r.json().data, ['dashboard', 'orders', 'dbinspect', 'config']);
+  // 恢复默认，避免影响后续用例
+  await call('/api/nav-modules', {
+    method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ modules: [] })
+  });
 });
 
 test('AF. 导航菜单配置', 'GET /api/config 包含 nav_modules 且不泄露 auth', async () => {
@@ -2142,9 +2157,12 @@ test('AF. 导航菜单配置', '前端导航项、配置 UI 与显隐逻辑已�
   const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
   const nav = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'navigation.js'), 'utf8');
   const cfg = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'config.js'), 'utf8');
-  for (const p of ['orders', 'meetings', 'files', 'specs', 'ledgers', 'config']) {
+  for (const p of ['orders', 'meetings', 'files', 'specs', 'ledgers', 'dbinspect', 'config']) {
     assert.ok(html.includes(`data-page="${p}"`), `缺少导航项 ${p}`);
   }
+  assert.ok(html.includes('id="page-dbinspect"'), '缺少源表查询独立页面');
+  assert.ok(nav.includes("page === 'dbinspect'"), 'navigate 未接入源表查询页');
+  assert.ok(cfg.includes("dbinspect: '🗃️ 源表查询（只读）'"), '配置项缺少源表查询标签');
   assert.ok(html.includes('id="config-body-nav"') && html.includes('id="nav-modules-list"'));
   assert.ok(app.includes('window.saveNavModules = saveNavModules'));
   assert.ok(nav.includes('function applyNavVisibility') && nav.includes('isNavModuleVisible'));
@@ -2691,6 +2709,7 @@ test('AN. 只读源表查询', '前端已接入只读查询区块且不提供 SQ
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   const js = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'config.js'), 'utf8');
   assert.match(html, /id="config-body-db-inspect"/);
+  assert.match(html, /id="page-dbinspect"/);
   assert.match(html, /id="db-inspect-table"/);
   assert.match(js, /function dbInspectQuery\(/);
   assert.match(js, /loadDbInspectTables\(\)/);
@@ -2846,6 +2865,363 @@ test('AR. 自定义数据目录引导', '默认 config 丢失时可从 data-loca
     else process.env.REQMGR_BOOTSTRAP_FILE = oldEnv;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+// ------------------------------------------------------------------
+// AS. 数据概览首页（用 2099 年隔离数据，避免与前面测试产生的业务数据相互干扰）
+// ------------------------------------------------------------------
+test('AS. 数据概览首页', '概览接口必须登录才能访问', async () => {
+  const r = await call('/api/dashboard/overview', { auth: null });
+  assert.equal(r.status, 401);
+});
+
+test('AS. 数据概览首页', '非法周期参数返回 400', async () => {
+  const r = await call('/api/dashboard/overview?period=bad');
+  assert.equal(r.status, 400);
+  assert.equal(r.json().success, false);
+});
+
+test('AS. 数据概览首页', '空周期返回全 0 且补齐 12 个月', async () => {
+  const r = await call('/api/dashboard/overview?period=year&year=2098');
+  assert.equal(r.status, 200);
+  const d = r.json().data;
+  assert.equal(d.kpis.acceptedOrders, 0);
+  assert.equal(d.kpis.scheduledOrders, 0);
+  assert.equal(d.kpis.scheduleRate, 0);
+  assert.equal(d.monthlyTrend.length, 12);
+  assert.ok(d.monthlyTrend.every(x => x.accepted === 0 && x.scheduled === 0));
+  assert.equal(d.meta.rangeStart, '2098-01-01');
+  assert.equal(d.meta.rangeEnd, '2099-01-01');
+});
+
+test('AS. 数据概览首页', '年度统计：日期归一化、部门分布、排期与覆盖率', async () => {
+  const o1 = db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,created_at) VALUES (?,?,?,?,?)')
+    .run('ZZ9901', '概览测试A', '概览部门A', '2099-03-05', '2099-03-01 10:00:00').lastInsertRowid;
+  const o2 = db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,created_at) VALUES (?,?,?,?,?)')
+    .run('ZZ9902', '概览测试B', '概览部门B', '2099/7/9', '2099-07-01 10:00:00').lastInsertRowid;
+  const o3 = db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,created_at) VALUES (?,?,?,?,?)')
+    .run('ZZ9903', '概览测试C', '概览部门A', null, '2099-05-01 10:00:00').lastInsertRowid;
+  const p1 = db.prepare('INSERT INTO requirement_points (order_id,point_number,description,system,version) VALUES (?,?,?,?,?)')
+    .run(o1, 'ZZ9901-1', '测试需求点', '系统X,系统Y', '2099版本').lastInsertRowid;
+  db.prepare('INSERT INTO requirement_points (order_id,point_number,description,system,version) VALUES (?,?,?,?,?)')
+    .run(o2, 'ZZ9902-1', '测试需求点2', '系统X', '2099版本');
+  const mid = db.prepare("INSERT INTO ccb_meetings (meeting_name,meeting_date) VALUES ('概览测试会议','2099-03-10')").run().lastInsertRowid;
+  db.prepare('INSERT INTO ccb_schedules (meeting_id,order_id,point_id,system,version,is_project) VALUES (?,?,?,?,?,?)')
+    .run(mid, o1, p1, '系统X,系统Y', '2099版本', 1);
+  db.prepare('INSERT INTO spec_documents (version,file_name,file_path) VALUES (?,?,?)')
+    .run('2099版本', '2099需规.docx', '/tmp/overview-2099.docx');
+  db.prepare('INSERT INTO spec_documents (version,file_name,file_path) VALUES (?,?,?)')
+    .run('', '无版本需规.docx', '/tmp/overview-noversion.docx');
+
+  const r = await call('/api/dashboard/overview?period=year&year=2099');
+  assert.equal(r.status, 200);
+  const d = r.json().data;
+  const k = d.kpis;
+  assert.equal(k.acceptedOrders, 3, '非补零日期与空日期回退 created_at 都应计入');
+  assert.equal(k.scheduledOrders, 1);
+  assert.ok(k.scheduledOrders <= k.acceptedOrders);
+  assert.equal(k.scheduleRate, 33.3);
+  assert.equal(k.points, 2);
+  assert.equal(k.scheduledPoints, 1);
+  assert.equal(k.projects, 1);
+  assert.equal(k.meetings, 1, '兜底会议不应计入');
+  const sum = arr => arr.reduce((s, x) => s + x.value, 0);
+  assert.equal(sum(d.byDepartment.accepted), k.acceptedOrders);
+  assert.equal(sum(d.byDepartment.scheduled), k.scheduledOrders);
+  assert.equal(d.monthlyTrend.length, 12);
+  assert.equal(d.monthlyTrend[2].accepted, 1, '2099-03-05');
+  assert.equal(d.monthlyTrend[2].scheduled, 1);
+  assert.equal(d.monthlyTrend[4].accepted, 1, '空日期回退到 2099-05');
+  assert.equal(d.monthlyTrend[6].accepted, 1, '2099/7/9 归一化后应落在 7 月');
+  assert.ok(d.topSystems.some(x => x.name === '系统X'), '逗号分隔的多系统应拆分统计');
+  assert.ok(d.topSystems.some(x => x.name === '系统Y'));
+  assert.ok(d.specDocsByVersion.some(x => x.version === '未标注'), '空版本需规归入未标注');
+});
+
+test('AS. 数据概览首页', '月度模式只返回一个趋势点，全部模式返回真实月份', async () => {
+  const m = (await call('/api/dashboard/overview?period=month&year=2099&month=3')).json().data;
+  assert.equal(m.monthlyTrend.length, 1);
+  assert.equal(m.monthlyTrend[0].month, '2099-03');
+  assert.equal(m.monthlyTrend[0].accepted, 1);
+  assert.equal(m.meta.rangeStart, '2099-03-01');
+  assert.equal(m.meta.rangeEnd, '2099-04-01');
+  const a = (await call('/api/dashboard/overview?period=all')).json().data;
+  assert.ok(a.monthlyTrend.length >= 1);
+  assert.ok(a.monthlyTrend.every(x => /^\d{4}-\d{2}$/.test(x.month)));
+});
+
+test('AS. 数据概览首页', '默认页、导航项、资源版本与接口注册已接线', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  assert.match(html, /data-page="dashboard"/);
+  assert.match(html, /id="page-dashboard" class="page-content" style="display:block"/);
+  assert.match(html, /\/js\/pages\/dashboard\.js\?v=2\.8\.0/);
+  assert.match(html, /我的工作平台 v2\.8\.0/);
+  assert.ok(!/\?v=2\.5\.[01]/.test(html), '所有静态资源缓存参数应已更新');
+  const nav = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'navigation.js'), 'utf8');
+  assert.match(nav, /\|\| 'dashboard'/);
+  assert.match(nav, /page === 'dashboard'\) loadDashboard\(\)/);
+  assert.ok(fs.existsSync(path.join(ROOT, 'public', 'js', 'pages', 'dashboard.js')));
+  const idx = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
+  assert.match(idx, /require\('\.\/routes\/dashboard'\)\(app\)/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '2.8.0');
+});
+
+// ------------------------------------------------------------------
+// AT. 概览下钻与导出（使用 2099 年独立部门/系统，避免与前面用例相互干扰）
+// ------------------------------------------------------------------
+test('AT. 概览下钻与导出', '下钻与导出接口均需登录', async () => {
+  const d = await call('/api/dashboard/drilldown?dimension=status&value=unscheduled', { auth: null });
+  const e = await call('/api/dashboard/export?period=year', { auth: null });
+  assert.equal(d.status, 401);
+  assert.equal(e.status, 401);
+});
+
+test('AT. 概览下钻与导出', '非法周期、未知维度与空值一律返回 400', async () => {
+  assert.equal((await call('/api/dashboard/drilldown?dimension=status&value=unscheduled&period=bad')).status, 400);
+  assert.equal((await call('/api/dashboard/drilldown?dimension=hack&value=x')).status, 400);
+  assert.equal((await call('/api/dashboard/drilldown?dimension=status')).status, 400);
+  assert.equal((await call('/api/dashboard/export?period=bad')).status, 400);
+});
+
+test('AT. 概览下钻与导出', '准备隔离数据并校验部门/月份维度与概览口径一致', async () => {
+  const o1 = db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,status,created_at) VALUES (?,?,?,?,?,?)')
+    .run('ZZ9951', '下钻测试一', '下钻部门A', '2099-02-05', 'approved', '2099-02-01 10:00:00').lastInsertRowid;
+  db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,status,created_at) VALUES (?,?,?,?,?,?)')
+    .run('ZZ9952', '下钻测试二', '下钻部门A', '2099-02-20', 'draft', '2099-02-01 10:00:00');
+  db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,status,created_at) VALUES (?,?,?,?,?,?)')
+    .run('ZZ9953', '下钻测试三', '下钻部门B', '2099/4/6', 'draft', '2099-04-01 10:00:00');
+  const p1 = db.prepare('INSERT INTO requirement_points (order_id,point_number,description,system,version) VALUES (?,?,?,?,?)')
+    .run(o1, 'ZZ9951-1', '下钻需求点', '测试系统X,测试系统Y', '2099下钻版本').lastInsertRowid;
+  const mid = db.prepare("INSERT INTO ccb_meetings (meeting_name,meeting_date) VALUES ('下钻测试会议','2099-02-10')").run().lastInsertRowid;
+  db.prepare('INSERT INTO ccb_schedules (meeting_id,order_id,point_id,system,version,is_project) VALUES (?,?,?,?,?,?)')
+    .run(mid, o1, p1, '测试系统X', '2099下钻版本', 1);
+  db.prepare('INSERT INTO spec_documents (version,file_name,file_path) VALUES (?,?,?)')
+    .run('2099下钻版本', '下钻需规.docx', '/tmp/drilldown-2099.docx');
+  db.prepare('INSERT INTO spec_documents (version,file_name,file_path) VALUES (?,?,?)')
+    .run('', '下钻无版本需规.docx', '/tmp/drilldown-noversion.docx');
+
+  const q = async (dim, value, extra = '') => {
+    const url = `/api/dashboard/drilldown?period=year&year=2099&dimension=${dim}&value=${encodeURIComponent(value)}${extra}`;
+    const r = await call(url);
+    assert.equal(r.status, 200, url + ' -> ' + r.text);
+    return r.json().data;
+  };
+  const acc = await q('dept_accepted', '下钻部门A');
+  assert.equal(acc.total, 2);
+  assert.equal(acc.recordType, 'orders');
+  assert.ok(acc.items.some(x => x.order_number === 'ZZ9951'));
+  assert.ok(acc.items.some(x => x.status === '已立项'));
+  const sch = await q('dept_scheduled', '下钻部门A');
+  assert.equal(sch.total, 1);
+  assert.equal(sch.items[0].order_number, 'ZZ9951');
+  const month = await q('trend', '2099-02');
+  assert.equal(month.total, 2);
+  const monthSch = await q('trend_scheduled', '2099-02');
+  assert.equal(monthSch.total, 1);
+  for (let i = 1; i <= 11; i++) {
+    db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,created_at) VALUES (?,?,?,?,?)')
+      .run(`ZP99${String(i).padStart(2, '0')}`, '分页测试' + i, '下钻分页部门',
+        `2099-06-${String(i).padStart(2, '0')}`, '2099-06-01 10:00:00');
+  }
+  const pg1 = await q('dept_accepted', '下钻分页部门', '&page=1&pageSize=10');
+  assert.equal(pg1.total, 11);
+  assert.equal(pg1.totalPages, 2);
+  assert.equal(pg1.items.length, 10);
+  assert.equal(pg1.pageSize, 10);
+  const pg2 = await q('dept_accepted', '下钻分页部门', '&page=2&pageSize=10');
+  assert.equal(pg2.items.length, 1);
+  const pg3 = await q('dept_accepted', '下钻分页部门', '&page=1&pageSize=1');
+  assert.equal(pg3.pageSize, 20, '非法每页条数应夹取为 20');
+});
+
+test('AT. 概览下钻与导出', '状态、系统（精确匹配）与需规版本维度过滤正确', async () => {
+  const q = async (dim, value) => {
+    const r = await call(`/api/dashboard/drilldown?period=year&year=2099&dimension=${dim}&value=${encodeURIComponent(value)}`);
+    assert.equal(r.status, 200);
+    return r.json().data;
+  };
+  const st = await q('status', 'approved');
+  assert.equal(st.label, '已立项');
+  assert.ok(st.items.some(x => x.order_number === 'ZZ9951'));
+  const sys = await q('system', '测试系统X');
+  assert.equal(sys.recordType, 'points');
+  assert.equal(sys.total, 1, '多系统字段拆分后应精确命中一个系统');
+  assert.equal(sys.items[0].order_number, 'ZZ9951');
+  const noPartial = await q('system', '测试系统');
+  assert.equal(noPartial.total, 0, '按系统名前缀不应命中「测试系统X」');
+  const ver = await q('spec_version', '2099下钻版本');
+  assert.equal(ver.recordType, 'spec_docs');
+  assert.equal(ver.total, 1);
+  assert.equal(ver.items[0].file_name, '下钻需规.docx');
+  const emptyVer = await q('spec_version', '__EMPTY__');
+  assert.ok(emptyVer.total >= 1, '空版本应归入未标注');
+  assert.equal(emptyVer.label, '未标注');
+});
+
+test('AT. 概览下钻与导出', '两种 Excel 导出可下载且表头正确', async () => {
+  const getXlsx = async (url) => {
+    const r = await fetch(BASE + url, { headers: { Authorization: AUTH } });
+    assert.match(r.headers.get('content-type') || '', /spreadsheet|octet-stream/);
+    assert.match(r.headers.get('content-disposition') || '', /^attachment/);
+    return xlsx.read(Buffer.from(await r.arrayBuffer()), { type: 'buffer' });
+  };
+  const overview = await getXlsx('/api/dashboard/export?period=year&year=2099');
+  assert.deepEqual(overview.SheetNames, ['关键指标', '部门分布', '月度趋势', '版本分布', '系统Top', '状态分布']);
+  const kpi = xlsx.utils.sheet_to_json(overview.Sheets['关键指标'], { header: 1 });
+  assert.deepEqual(kpi[0], ['指标', '数值']);
+  assert.ok(kpi.some(row => row[0] === '受理需求单'));
+  const detail = await getXlsx('/api/dashboard/drilldown?period=year&year=2099&dimension=dept_accepted&value=' + encodeURIComponent('下钻部门A') + '&export=1');
+  assert.deepEqual(detail.SheetNames, ['下钻明细']);
+  const rows = xlsx.utils.sheet_to_json(detail.Sheets['下钻明细'], { header: 1 });
+  assert.deepEqual(rows[0], ['需求单编号', '需求单名称', '提出部门', '提出日期', '状态']);
+  assert.equal(rows.length, 3);
+});
+
+test('AT. 概览下钻与导出', '弹窗、导出按钮与全局函数已接线', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  assert.match(html, /id="drilldown-modal" class="modal-overlay"/);
+  assert.match(html, /id="drilldown-table"/);
+  assert.match(html, /onclick="exportDashboard\(\)"/);
+  assert.match(html, /onclick="exportDrilldown\(\)"/);
+  const js = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'dashboard.js'), 'utf8');
+  assert.match(js, /function bindDashboardDelegation/);
+  assert.match(js, /function loadDrilldown/);
+  const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  assert.match(app, /window\.exportDashboard = exportDashboard/);
+  assert.match(app, /window\.gotoDrilldownPage = gotoDrilldownPage/);
+});
+
+// ------------------------------------------------------------------
+// AU. 派生工作流阶段（互斥分桶；已排期包含部分排期）
+// ------------------------------------------------------------------
+test('AU. 工作流阶段', '分布只含四个阶段，已排期包含部分排期且会议纪要不算归档', async () => {
+  const oPart = db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,created_at) VALUES (?,?,?,?,?)')
+    .run('ZZ9961', '阶段测试部分排期', '阶段部门', '2099-08-05', '2099-08-01 10:00:00').lastInsertRowid;
+  const pA = db.prepare('INSERT INTO requirement_points (order_id,point_number,description) VALUES (?,?,?)')
+    .run(oPart, 'ZZ9961-1', '已排期点').lastInsertRowid;
+  db.prepare('INSERT INTO requirement_points (order_id,point_number,description) VALUES (?,?,?)')
+    .run(oPart, 'ZZ9961-2', '未排期点');
+  const oNone = db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,created_at) VALUES (?,?,?,?,?)')
+    .run('ZZ9962', '阶段测试未排期', '阶段部门', '2099-08-06', '2099-08-01 10:00:00').lastInsertRowid;
+  const pC = db.prepare('INSERT INTO requirement_points (order_id,point_number,description) VALUES (?,?,?)')
+    .run(oNone, 'ZZ9962-1', '未排期点').lastInsertRowid;
+  const oArch = db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,created_at) VALUES (?,?,?,?,?)')
+    .run('ZZ9963', '阶段测试已归档', '阶段部门', '2099-08-07', '2099-08-01 10:00:00').lastInsertRowid;
+  const pD = db.prepare('INSERT INTO requirement_points (order_id,point_number,description) VALUES (?,?,?)')
+    .run(oArch, 'ZZ9963-1', '已归档点').lastInsertRowid;
+  const oAppr = db.prepare('INSERT INTO requirement_orders (order_number,name,department,propose_date,created_at) VALUES (?,?,?,?,?)')
+    .run('ZZ9964', '阶段测试已立项', '阶段部门', '2099-08-08', '2099-08-01 10:00:00').lastInsertRowid;
+  const pE = db.prepare('INSERT INTO requirement_points (order_id,point_number,description) VALUES (?,?,?)')
+    .run(oAppr, 'ZZ9964-1', '已立项点').lastInsertRowid;
+  const mid = db.prepare("INSERT INTO ccb_meetings (meeting_name,meeting_date) VALUES ('阶段测试会议','2099-08-10')").run().lastInsertRowid;
+  db.prepare('INSERT INTO ccb_schedules (meeting_id,order_id,point_id,system,version,is_project) VALUES (?,?,?,?,?,?)')
+    .run(mid, oPart, pA, '阶段系统', '2099阶段版本', 0);
+  db.prepare('INSERT INTO ccb_schedules (meeting_id,order_id,point_id,system,version,is_project) VALUES (?,?,?,?,?,?)')
+    .run(mid, oArch, pD, '阶段系统', '2099阶段版本', 0);
+  db.prepare('INSERT INTO ccb_schedules (meeting_id,order_id,point_id,system,version,is_project) VALUES (?,?,?,?,?,?)')
+    .run(mid, oAppr, pE, '阶段系统', '2099阶段版本', 1);
+  const specId = db.prepare("INSERT INTO spec_documents (version,file_name,file_path,doc_type) VALUES (?,?,?,?)")
+    .run('2099阶段版本', '阶段需规.docx', '/tmp/stage-spec.docx', 'spec_doc').lastInsertRowid;
+  db.prepare('INSERT INTO spec_document_points (spec_id,point_id) VALUES (?,?)').run(specId, pD);
+  const minutesId = db.prepare("INSERT INTO spec_documents (version,file_name,file_path,doc_type) VALUES (?,?,?,?)")
+    .run('2099阶段版本', '阶段纪要.docx', '/tmp/stage-minutes.docx', 'meeting_minutes').lastInsertRowid;
+  db.prepare('INSERT INTO spec_document_points (spec_id,point_id) VALUES (?,?)').run(minutesId, pC);
+
+  const d = (await call('/api/dashboard/overview?period=year&year=2099')).json().data;
+  assert.deepEqual(d.statusDistribution.map(x => x.name), ['未排期', '已排期', '已立项', '需规归档']);
+  assert.ok(!d.statusDistribution.some(x => /草稿|部分排期/.test(x.name)), '不再出现草稿或部分排期桶');
+  const by = Object.fromEntries(d.statusDistribution.map(x => [x.code, x.value]));
+  assert.ok(by.scheduled >= 1, '部分排期单据应计入已排期');
+  assert.ok(by.unscheduled >= 1);
+  assert.ok(by.approved >= 2);
+  assert.ok(by.spec_archived >= 1);
+});
+
+test('AU. 工作流阶段', '阶段下钻按相同口径返回记录', async () => {
+  const q = async code => {
+    const r = await call(`/api/dashboard/drilldown?period=year&year=2099&dimension=status&value=${code}`);
+    assert.equal(r.status, 200);
+    return r.json().data;
+  };
+  const scheduled = await q('scheduled');
+  assert.equal(scheduled.label, '已排期');
+  assert.ok(scheduled.items.some(x => x.order_number === 'ZZ9961'), '部分排期单据应出现在已排期下钻');
+  const unscheduled = await q('unscheduled');
+  assert.ok(unscheduled.items.some(x => x.order_number === 'ZZ9962'));
+  assert.ok(!unscheduled.items.some(x => x.order_number === 'ZZ9963'), '已归档单据不应算未排期');
+  const approved = await q('approved');
+  assert.ok(approved.items.some(x => x.order_number === 'ZZ9964'));
+  const archived = await q('spec_archived');
+  assert.equal(archived.label, '需规归档');
+  assert.ok(archived.items.some(x => x.order_number === 'ZZ9963'));
+  assert.equal((await call('/api/dashboard/drilldown?dimension=status&value=bogus')).status, 400);
+});
+
+test('AU. 工作流阶段', '需求单 Excel 导出新增状态列且可回导', async () => {
+  const r = await fetch(BASE + '/api/export', { headers: { Authorization: AUTH } });
+  assert.equal(r.status, 200);
+  const wb = xlsx.read(Buffer.from(await r.arrayBuffer()), { type: 'buffer' });
+  const ws = wb.Sheets[wb.SheetNames[0]];
+  const rows = xlsx.utils.sheet_to_json(ws, { defval: '' });
+  assert.ok(Object.prototype.hasOwnProperty.call(rows[0], '状态'), '导出应含状态列');
+  const find = num => rows.find(x => x['需求单编号'] === num);
+  assert.equal(find('ZZ9961')['状态'], '已排期', '部分排期单据应导出为已排期');
+  assert.equal(find('ZZ9962')['状态'], '未排期');
+  assert.equal(find('ZZ9963')['状态'], '需规归档');
+  assert.equal(find('ZZ9964')['状态'], '已立项');
+
+  // 带新增列的导出文件仍可导入（导入端只校验固定列，忽略额外列）
+  rows[0]['需求单编号'] = 'ZZ9999';
+  const out = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(out, xlsx.utils.json_to_sheet(rows), wb.SheetNames[0]);
+  const buf = xlsx.write(out, { type: 'buffer', bookType: 'xlsx' });
+  const imp = await upload('/api/import', {}, 'roundtrip.xlsx', buf);
+  assert.equal(imp.status, 200);
+});
+
+// ------------------------------------------------------------------
+// AV. v2.5.0 → v2.8.0 升级包
+// ------------------------------------------------------------------
+test('AV. 升级包', '文件清单完整且与工作区版本一致', () => {
+  const pkg = path.join(ROOT, 'Release', 'upgrade-v2.5.0-to-v2.8.0');
+  if (!fs.existsSync(pkg)) return;  // 发布包可能不在源码工作区
+  const files = [
+    'CHANGELOG.md', 'package.json', 'start.bat',
+    'public/css/style.css', 'public/index.html', 'public/js/app.js',
+    'public/js/features/navigation.js', 'public/js/pages/config.js', 'public/js/pages/dashboard.js',
+    'scripts/run-tests.js',
+    'server/config.js', 'server/index.js', 'server/routes/dashboard.js',
+    'server/routes/import-export.js', 'server/workflow-stages.js',
+    'upgrade.bat', 'UPGRADE_v2.5.0-to-v2.8.0.md'
+  ];
+  files.forEach(f => assert.ok(fs.existsSync(path.join(pkg, f)), '升级包缺少 ' + f));
+  files.filter(f => f !== 'upgrade.bat' && f !== 'UPGRADE_v2.5.0-to-v2.8.0.md').forEach(f => {
+    assert.ok(fs.readFileSync(path.join(pkg, f)).equals(fs.readFileSync(path.join(ROOT, f))),
+      '升级包文件与工作区不一致: ' + f);
+  });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version, '2.8.0');
+});
+
+test('AV. 升级包', 'upgrade.bat 目录守卫与部署校验齐全，且为 ASCII + CRLF', () => {
+  const pkg = path.join(ROOT, 'Release', 'upgrade-v2.5.0-to-v2.8.0');
+  if (!fs.existsSync(pkg)) return;
+  const batPath = path.join(pkg, 'upgrade.bat');
+  const bat = fs.readFileSync(batPath, 'utf8');
+  const raw = fs.readFileSync(batPath);
+  assert.ok(raw.every(x => x < 128), 'upgrade.bat 必须为纯 ASCII');
+  assert.equal(raw.toString('binary').replace(/[^\r\n]/g, '').length,
+    (raw.toString('binary').match(/\r\n/g) || []).length * 2, 'upgrade.bat 必须为 CRLF');
+  assert.match(bat, /if not exist "%D%\\public\\js\\app\.js" goto :not_install/);
+  assert.match(bat, /if not exist "%D%\\server\\routes\\orders\.js" goto :not_install/);
+  assert.doesNotMatch(bat, /if not exist "%D%\\data\\config\.json"/);
+  assert.match(bat, /if not exist "%D%\\server\\routes\\dashboard\.js" goto :deploy_failed/);
+  assert.match(bat, /findstr \/C:"2\.8\.0"/);
+  const doc = fs.readFileSync(path.join(pkg, 'UPGRADE_v2.5.0-to-v2.8.0.md'), 'utf8');
+  assert.match(doc, /看不到入口/);
+  assert.match(doc, /Ctrl\+F5/);
+  assert.match(doc, /upgrade\.bat "C:\\path\\to\\app"/);
+  assert.match(doc, /xcopy \/E \/Y/);
+  assert.match(doc, /已排期包含部分排期/);
 });
 
 // ------------------------------------------------------------------

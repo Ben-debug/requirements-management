@@ -72,8 +72,12 @@ async function logout() {
   location.replace('/login');
 }
 
-/** HTML 转义 */
-function esc(str) { if (!str) return ''; const d = document.createElement('div'); d.textContent = str; return d.innerHTML; }
+/** HTML 转义：只把 null/undefined/空串视为空值，数字 0 必须原样输出 */
+const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+function esc(str) {
+  if (str == null || str === '') return '';
+  return String(str).replace(/[&<>"']/g, c => ESC_MAP[c]);
+}
 
 /** 打开弹窗 */
 function openModal(id) {

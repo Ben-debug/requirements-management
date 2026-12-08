@@ -70,9 +70,5 @@ function showResultModal(options) {
   openModal('result-modal');
 }
 
-/** 填充筛选下拉框（排期查询页用） */
-function fillFilter(id, items, placeholder) {
-  const el = document.getElementById(id); if (!el) return;
-  el.innerHTML = `<option value="">${placeholder}</option>`;
-  (items||[]).forEach(i => { const o = document.createElement('option'); o.value = i; o.textContent = i; el.appendChild(o); });
-}
+/** 填充筛选下拉框（排期查询页用）：与 fillSelect 实现一致，保留旧调用名 */
+const fillFilter = fillSelect;

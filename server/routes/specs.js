@@ -32,14 +32,15 @@ module.exports = function (app) {
         ORDER BY ro.order_number, rp.point_number
       `).all(...vs);
       const systemGroups = {};
+      const seen = new Set();
       for (const s of schedules) {
         if (deptFilters.length && !deptFilters.includes(String(s.order_department || '').trim())) continue;
-        const systems = splitNames(s.system);
-        for (const sys of systems) {
+        for (const sys of splitNames(s.system)) {
+          const key = sys + '\u0000' + s.point_id;
+          if (seen.has(key)) continue;
+          seen.add(key);
           if (!systemGroups[sys]) systemGroups[sys] = [];
-          if (!systemGroups[sys].find(p => p.id === s.point_id)) {
-            systemGroups[sys].push({ id: s.point_id, point_number: s.point_number, description: s.description, order_number: s.order_number, order_name: s.order_name });
-          }
+          systemGroups[sys].push({ id: s.point_id, point_number: s.point_number, description: s.description, order_number: s.order_number, order_name: s.order_name });
         }
       }
       res.json({ success: true, data: { systems: realSystems(config.getCategory('system')), systemGroups } });
@@ -116,10 +117,11 @@ module.exports = function (app) {
             const sysObj = doc._systems.get(sys);
             const orderKey = row.order_number || '';
             if (!sysObj.orders.has(orderKey)) {
-              sysObj.orders.set(orderKey, { order_id: row.order_id, order_number: row.order_number || '', order_name: row.order_name || '', points: [] });
+              sysObj.orders.set(orderKey, { order_id: row.order_id, order_number: row.order_number || '', order_name: row.order_name || '', points: [], _seen: new Set() });
             }
             const order = sysObj.orders.get(orderKey);
-            if (!order.points.find(p => p.point_id === row.point_id)) {
+            if (!order._seen.has(row.point_id)) {
+              order._seen.add(row.point_id);
               order.points.push({ point_id: row.point_id, point_number: row.point_number || '', description: row.description || '' });
             }
           }
@@ -132,7 +134,9 @@ module.exports = function (app) {
           }
           doc.allSystems = [...doc._systems.values()].map(sys => ({
             name: sys.name,
-            orders: [...sys.orders.values()].sort((a, b) => a.order_number.localeCompare(b.order_number))
+            orders: [...sys.orders.values()]
+              .map(({ _seen, ...order }) => order)
+              .sort((a, b) => a.order_number.localeCompare(b.order_number))
           })).sort((a, b) => a.name.localeCompare(b.name));
           delete doc._systems;
         }
@@ -192,7 +196,7 @@ module.exports = function (app) {
       }
       sql += ' ORDER BY sd.version DESC, sd.file_name';
 
-      const result = paginate(sql, params, parseInt(page), parseInt(pageSize));
+      const result = paginate(sql, params, page, pageSize);
 
       // 仅对当前页批量补全关联需求单 / 部门，单次查询取代逐行子查询
       const ids = result.items.map(x => x.id);
@@ -298,6 +302,28 @@ module.exports = function (app) {
     return filters.some(f => config.expandNames('department',f).some(n => orderNames.has(n)));
   }
 
+  /** 指定版本下的「系统 → 需求点」映射（按需求点去重），扫描与手动匹配共用 */
+  function buildSystemPointMap(db, versions) {
+    const rows = db.prepare(`
+      SELECT cs.point_id, cs.system, ro.department AS order_department
+      FROM ccb_schedules cs
+      JOIN requirement_points rp ON rp.id = cs.point_id
+      JOIN requirement_orders ro ON ro.id = rp.order_id
+      WHERE cs.version IN (${versions.map(() => '?').join(',')})`).all(...versions);
+    const map = {};
+    const seen = new Set();
+    for (const s of rows) {
+      for (const sys of splitNames(s.system)) {
+        const key = sys + '\u0000' + s.point_id;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (!map[sys]) map[sys] = [];
+        map[sys].push({ id: s.point_id, department: s.order_department });
+      }
+    }
+    return map;
+  }
+
   function getSystemAliases() {
     const map = {};
     for (const entry of config.getCategory('system_alias')) {
@@ -367,21 +393,7 @@ module.exports = function (app) {
       const allSystems = config.getCategory('system');
       const allDepartments = config.getCategory('department');
       const aliasMap = getSystemAliases();
-      const allScheduled = db.prepare(`
-        SELECT cs.point_id, cs.system, ro.department AS order_department
-        FROM ccb_schedules cs
-        JOIN requirement_points rp ON rp.id = cs.point_id
-        JOIN requirement_orders ro ON ro.id = rp.order_id
-        WHERE cs.version IN (${vs.map(() => '?').join(',')})`).all(...vs);
-      const systemPointMap = {};
-      for (const s of allScheduled) {
-        for (const sys of splitNames(s.system)) {
-          if (!systemPointMap[sys]) systemPointMap[sys] = [];
-          if (!systemPointMap[sys].find(p => p.id === s.point_id)) {
-            systemPointMap[sys].push({ id: s.point_id, department: s.order_department });
-          }
-        }
-      }
+      const systemPointMap = buildSystemPointMap(db, vs);
 
       // 预加载全部已有记录，按解析后的绝对路径归集：同一文件可能残留多条（跨类别/路径写法不同）
       const existingByPath = new Map();
@@ -510,22 +522,7 @@ module.exports = function (app) {
       const spec = db.prepare('SELECT * FROM spec_documents WHERE id=?').get(req.params.id);
       if (!spec) return res.status(404).json({ success: false, message: '需规文档不存在' });
       const matchedStr = systems.join(',');
-      const specVs = config.expandNames('version', spec.version);
-      const allScheduled = db.prepare(`
-        SELECT cs.point_id, cs.system, ro.department AS order_department
-        FROM ccb_schedules cs
-        JOIN requirement_points rp ON rp.id = cs.point_id
-        JOIN requirement_orders ro ON ro.id = rp.order_id
-        WHERE cs.version IN (${specVs.map(() => '?').join(',')})`).all(...specVs);
-      const systemPointMap = {};
-      for (const s of allScheduled) {
-        for (const sys of splitNames(s.system)) {
-          if (!systemPointMap[sys]) systemPointMap[sys] = [];
-          if (!systemPointMap[sys].find(p => p.id === s.point_id)) {
-            systemPointMap[sys].push({ id: s.point_id, department: s.order_department });
-          }
-        }
-      }
+      const systemPointMap = buildSystemPointMap(db, config.expandNames('version', spec.version));
       const pointIds = new Set();
       for (const sys of systems) {
         for (const p of (systemPointMap[sys] || [])) {

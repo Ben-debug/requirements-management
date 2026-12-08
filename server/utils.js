@@ -6,11 +6,63 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const xlsx = require('xlsx');
 const paths = require('./paths');
 
 /** 数字补零 */
+/** 归一化标签：接受 JSON 数组、逗号分隔字符串或数组，去空去重 */
+function normalizeTags(raw) {
+  let arr = raw;
+  if (typeof arr === 'string') {
+    const s = arr.trim();
+    if (!s) return [];
+    if (s.startsWith('[')) {
+      try { arr = JSON.parse(s); } catch (e) { arr = s.split(/[,，]/); }
+    } else {
+      arr = s.split(/[,，]/);
+    }
+  }
+  if (!Array.isArray(arr)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of arr) {
+    const v = String(item == null ? '' : item).trim();
+    if (v && !seen.has(v)) { seen.add(v); out.push(v); }
+  }
+  return out;
+}
+
+/** 标签统一序列化为 JSON 数组字符串 */
+function tagsToJson(raw) { return JSON.stringify(normalizeTags(raw)); }
+
+/** SQL 片段：按标签精确匹配；对历史脏数据做 json_valid 容错 */
+function tagEqualsSql(column) {
+  return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${column}) THEN ${column} ELSE '[]' END) WHERE value = ?)`;
+}
+
 function pad2(n) {
   return String(n).padStart(2, '0');
+}
+
+/** 直接以内存缓冲下发 xlsx：省去临时文件写入与延迟清理，并发导出互不影响 */
+function sendWorkbook(res, wb, fileName) {
+  const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`);
+  res.send(buf);
+}
+
+/**
+ * 按 id 列表分块查询，避免 IN 参数过多触发 SQLite 变量上限；SQL 中用 __IDS__ 占位
+ */
+function selectByIn(db, sql, ids, chunkSize = 500) {
+  const rows = [];
+  for (let i = 0; i < ids.length; i += chunkSize) {
+    const chunk = ids.slice(i, i + chunkSize);
+    const placeholders = chunk.map(() => '?').join(',');
+    rows.push(...db.prepare(sql.replace('__IDS__', placeholders)).all(...chunk));
+  }
+  return rows;
 }
 
 /**
@@ -41,6 +93,18 @@ function normalizeDate(v) {
   return s;
 }
 
+const MAX_PAGE_SIZE = 500;
+
+/** 分页参数归一：非法值回退默认，超出上限截断（避免 LIMIT -1 全表返回或 NaN 触发 SQL 报错） */
+function normalizePaging(page, pageSize, defaultSize = 20) {
+  const p = Number.parseInt(page, 10);
+  const ps = Number.parseInt(pageSize, 10);
+  return {
+    page: Number.isFinite(p) && p > 0 ? p : 1,
+    pageSize: Number.isFinite(ps) && ps > 0 ? Math.min(ps, MAX_PAGE_SIZE) : defaultSize
+  };
+}
+
 /**
  * 分页查询辅助
  * @param {string} sql - 完整查询 SQL（不含 LIMIT/OFFSET）
@@ -52,11 +116,12 @@ function normalizeDate(v) {
 function paginate(sql, params, page, pageSize) {
   const { getDatabase } = require('./database');
   const db = getDatabase();
+  const pg = normalizePaging(page, pageSize);
   const countSql = `SELECT COUNT(*) as total FROM (${sql})`;
   const total = db.prepare(countSql).get(...params).total;
-  const offset = (page - 1) * pageSize;
-  const items = db.prepare(`${sql} LIMIT ? OFFSET ?`).all(...params, pageSize, offset);
-  return { items, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+  const offset = (pg.page - 1) * pg.pageSize;
+  const items = db.prepare(`${sql} LIMIT ? OFFSET ?`).all(...params, pg.pageSize, offset);
+  return { items, total, page: pg.page, pageSize: pg.pageSize, totalPages: Math.ceil(total / pg.pageSize) };
 }
 
 /**
@@ -112,6 +177,20 @@ function uniqueFilePath(dir, fileName, baseName = fileName) {
     candidate = path.join(dir, `${base}(${counter++})${ext}`);
   } while (fs.existsSync(candidate));
   return candidate;
+}
+
+/**
+ * 移动文件：优先 rename（原子、同卷快），跨卷时回退为复制后删除，
+ * 避免自定义上传目录与回收站不在同一分区时抛 EXDEV
+ */
+function moveFile(src, dest) {
+  try {
+    fs.renameSync(src, dest);
+  } catch (e) {
+    if (e.code !== 'EXDEV') throw e;
+    fs.copyFileSync(src, dest);
+    fs.unlinkSync(src);
+  }
 }
 
 /**
@@ -246,7 +325,9 @@ function handleFileOpen(req, res, filePath, fileName) {
 }
 
 module.exports = {
-  pad2, normalizeDate, paginate, walkDir, walkDirAsync, uniqueFilePath, encodeName,
+  normalizeTags, tagsToJson, tagEqualsSql,
+  pad2, normalizeDate, paginate, normalizePaging, selectByIn, sendWorkbook,
+  walkDir, walkDirAsync, uniqueFilePath, moveFile, encodeName,
   PREVIEW_MIME, sendFileInline, isLocalClient, defaultAllowedRoots,
   revealInFolder, htmlEscape, logApiError, sendFileMissing, handleFileOpen
 };

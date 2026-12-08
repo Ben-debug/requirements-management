@@ -2,14 +2,10 @@
  * 工作台账路由
  * 纪检 / BM 两类台账的 CRUD、条件查询、排序、分页与 Excel 导出
  */
-const path = require('path');
-const fs = require('fs');
-const crypto = require('crypto');
 const xlsx = require('xlsx');
 const { getDatabase } = require('../database');
-const { paginate, normalizeDate } = require('../utils');
+const { paginate, normalizeDate, pad2, sendWorkbook } = require('../utils');
 const { wrap } = require('../middleware/error-handler');
-const { getUploadBaseDir } = require('../paths');
 
 const CATEGORIES = { discipline: '纪检', bm: 'BM' };
 
@@ -32,13 +28,6 @@ function isValidCategory(c) {
   return Object.prototype.hasOwnProperty.call(CATEGORIES, c);
 }
 
-function pad2(n) {
-  return String(n).padStart(2, '0');
-}
-
-function tempFileName() {
-  return `ledger-export-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.xlsx`;
-}
 
 /** 构造列表/导出共用的 WHERE + ORDER BY（category 必填且已校验） */
 function buildQuery(query) {
@@ -112,18 +101,11 @@ module.exports = function (app) {
     }));
 
     const wb = xlsx.utils.book_new();
-    const ws = xlsx.utils.json_to_sheet(data);
-    xlsx.utils.book_append_sheet(wb, ws, '工作台账');
+    xlsx.utils.book_append_sheet(wb, xlsx.utils.json_to_sheet(data), '工作台账');
 
     const now = new Date();
     const dateStr = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`;
-    const displayName = `工作台账-${categoryName}-${dateStr}.xlsx`;
-    const fp = path.join(getUploadBaseDir(), tempFileName());
-    xlsx.writeFile(wb, fp);
-    res.download(fp, displayName, err => {
-      if (err) console.error(err);
-      setTimeout(() => { try { fs.unlinkSync(fp); } catch (e) {} }, 5000);
-    });
+    sendWorkbook(res, wb, `工作台账-${categoryName}-${dateStr}.xlsx`);
   }));
 
   // ---- 详情 ----

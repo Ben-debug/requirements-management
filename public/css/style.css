@@ -169,6 +169,20 @@ textarea.form-control{min-height:80px;resize:vertical}
 .empty-state .icon{font-size:48px;margin-bottom:16px}
 
 /* Config accordion */
+.config-search-bar{display:flex;gap:8px;align-items:center;margin-bottom:12px;padding:10px 14px;background:#fff;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.config-search-bar input{flex:1;min-width:200px;padding:7px 10px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px;outline:none}
+.config-search-bar input:focus{border-color:#1890ff;box-shadow:0 0 0 2px rgba(24,144,255,.15)}
+.config-section{margin-bottom:12px;border:1px solid #e8e8e8;border-radius:8px;overflow:hidden;background:#fff}
+.config-section-header{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#f7f9fc;cursor:pointer;user-select:none}
+.config-section-header .title{font-size:14px;font-weight:600;color:#333}
+.config-section-header .section-desc{font-size:12px;color:#999;margin-right:12px}
+.config-section-header .arrow{font-size:12px;color:#999;transition:transform .3s}
+.config-section-header .arrow.open{transform:rotate(180deg)}
+.config-section-body{padding:0}
+.config-section.collapsed .config-section-body{display:none}
+.config-item.config-search-hidden,.config-group.config-search-hidden,.config-section.config-search-hidden{display:none}
+.config-item.config-search-hit>span:first-child{color:#1890ff;font-weight:600}
+.db-inspect-panel{padding:16px;background:#fff;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .config-accordion{border-radius:8px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .config-group{border-bottom:1px solid #f0f0f0}
 .config-group:last-child{border-bottom:none}
@@ -742,9 +756,10 @@ a.file-link:hover, a.order-link:hover {
 .chart-legend{display:flex;gap:18px;justify-content:flex-end;margin-top:12px;font-size:12px;color:#888}
 .chart-legend span{display:inline-flex;align-items:center;gap:5px}
 .chart-legend i{width:10px;height:10px;border-radius:2px;display:inline-block}
-.axis-label{font-size:11px;fill:#999}
+/* 两个图表的 X/Y 轴标签共用同一字号与颜色，不另设单图专用样式 */
+.axis-label{font-size:10px;fill:#999}
 .bar-value-label,.trend-value-label{font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
-.dept-bar-svg{max-width:none!important}
+.dept-bar-svg,.trend-svg{max-width:none!important}
 
 .bar-group{margin-bottom:14px}
 .bar-group-title{font-size:13px;color:#555;font-weight:600;margin-bottom:6px}

@@ -117,11 +117,8 @@ module.exports = function (app) {
       if (system) { sql += ' AND cs.system LIKE ?'; params.push(`%${system}%`); }
       sql += ' ORDER BY cm.meeting_date DESC';
 
-      const countSql = `SELECT COUNT(*) as total FROM (${sql})`;
-      const total = db.prepare(countSql).all(...params)[0].total;
-      const p = parseInt(page), ps = parseInt(pageSize);
-      const offset = (p - 1) * ps;
-      const schedules = db.prepare(`${sql} LIMIT ? OFFSET ?`).all(...params, ps, offset);
+      const pg = paginate(sql, params, page, pageSize);
+      const schedules = pg.items;
 
       const allVersions = config.getCategory('version');
       const allDepartments = config.getCategory('department');
@@ -144,8 +141,8 @@ module.exports = function (app) {
       }
 
       res.json({
-        success: true, data: schedules, total, page: p, pageSize: ps,
-        totalPages: Math.ceil(total / ps), grouped,
+        success: true, data: schedules, total: pg.total, page: pg.page, pageSize: pg.pageSize,
+        totalPages: pg.totalPages, grouped,
         filters: { versions: allVersions, departments: allDepartments, meetings: allMeetings.map(m => m.meeting_name), systems: allSystems }
       });
   }));

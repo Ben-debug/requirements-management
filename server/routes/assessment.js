@@ -14,8 +14,12 @@ module.exports = function (app) {
         const db = getDatabase();
         const orderId = parseInt(req.params.id);
         const result = await wordGenerator.generateAssessmentForOrder(orderId, null, db);
-        if (!result.generated) return res.status(400).json({ success: false, message: result.message });
-        res.json({ success: true, message: '生成成功', data: { file_name: result.file_name } });
+        // 与批量生成保持一致：跳过也返回成功，由 data.generated 区分结果
+        res.json({
+          success: true,
+          message: result.message,
+          data: { generated: result.generated, file_name: result.file_name || null }
+        });
       } catch (err) {
         console.error('生成文档失败:', err);
         res.status(500).json({ success: false, message: '生成失败：' + err.message });

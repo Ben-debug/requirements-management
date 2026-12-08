@@ -250,8 +250,10 @@ function renderDepartmentChart(el, groups) {
   const names = Array.from(new Set(accepted.map(r => r.name).concat(scheduled.map(r => r.name))));
   if (!names.length) { el.innerHTML = dashEmpty('暂无部门数据'); return; }
 
-  const H = 250, l = 38, r = 14, t = 16, b = 58;
-  const W = Math.max(720, names.length * 76);
+  const H = 250, l = 38, r = 14, t = 16, b = 36;
+  // viewBox 宽度贴合实际容器，避免 preserveAspectRatio=none 把文字横向拉伸放大；
+  // 与趋势图共用同一套边距，按 96px/部门预留 10px 轴标签的显示空间
+  const W = Math.max(el.clientWidth || 0, names.length * 96, 720);
   const max = Math.max(1, ...accepted.map(r => r.value), ...scheduled.map(r => r.value));
   const ticks = Math.min(4, max);
   const stepY = Math.ceil(max / ticks);
@@ -290,11 +292,12 @@ function renderDepartmentChart(el, groups) {
         }
         svgEl.appendChild(svgNode('rect', attrs));
       });
-    // 部门名作为横轴，旋转避免相邻标签重叠
-    svgEl.appendChild(svgNode('text', {
-      x: cx, y: H - 12, 'text-anchor': 'end', class: 'axis-label',
-      transform: `rotate(-35 ${cx} ${H - 12})`
-    }, name));
+    // 部门名水平居中，与趋势图 X 轴使用同一标签样式；完整名称保留在 title 中
+    const xLabel = svgNode('text', {
+      x: cx, y: H - 10, 'text-anchor': 'middle', class: 'axis-label'
+    }, name);
+    xLabel.appendChild(svgNode('title', {}, name));
+    svgEl.appendChild(xLabel);
   });
   el.innerHTML = '';
   el.appendChild(svgEl);
@@ -370,8 +373,9 @@ function renderTrendChart(el, rows) {
     return;
   }
 
-  // 自定义范围可跨越多年：按每月 36px 撑开画布并横向滚动，避免折线挤成一团
-  const W = Math.max(720, rows.length * 36), H = 220, l = 38, r = 14, t = 14, b = 30;
+  // 与部门图一致：viewBox 宽度贴合容器，避免 preserveAspectRatio=none 拉伸轴标签字体；
+  // 自定义范围可跨越多年，按每月 36px 撑开画布并横向滚动
+  const W = Math.max(el.clientWidth || 0, rows.length * 36, 720), H = 220, l = 38, r = 14, t = 16, b = 36;
   const max = Math.max(1, ...rows.reduce((a, x) => a.concat([x.accepted, x.scheduled]), []));
   // 刻度取整数步长，避免小数最大值时出现 5/4/3/1/0 这类跳号
   const ticks = Math.min(4, max);
@@ -420,7 +424,7 @@ function renderTrendChart(el, rows) {
     });
   rows.forEach((row, i) => {
     if (i % labelStep === 0 || i === rows.length - 1) {
-      const attrs = { x: l + i * step, y: H - 8, 'text-anchor': 'middle', class: 'axis-label' };
+      const attrs = { x: l + i * step, y: H - 10, 'text-anchor': 'middle', class: 'axis-label' };
       if (row.accepted > 0) {
         attrs['data-dim'] = 'trend';
         attrs['data-value'] = row.month;

@@ -108,6 +108,7 @@ require('./routes/config-routes')(app);
 require('./routes/ledgers')(app);
 require('./routes/import-export')(app);
 require('./routes/assessment')(app);
+require('./routes/upgrade')(app);
 require('./routes/backup-routes')(app);
 require('./routes/db-inspect')(app);
 
@@ -133,6 +134,9 @@ const server = app.listen(PORT, () => {
     } catch (e) {}
   }, 500);
 });
+
+// 供应用升级等场景使用：先停止接收请求，再退出进程
+app.locals.shutdown = (cb) => server.close(cb);
 
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {

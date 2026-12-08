@@ -10,7 +10,7 @@
 const xlsx = require('xlsx');
 const { getDatabase } = require('../database');
 const { wrap } = require('../middleware/error-handler');
-const { paginate, logApiError } = require('../utils');
+const { paginate, logApiError, pad2, sendWorkbook } = require('../utils');
 const config = require('../config');
 const { STAGE_LABELS, STAGE_ORDER, STAGE_CODES, orderStageSql, stageWhereSql } = require('../workflow-stages');
 
@@ -21,7 +21,6 @@ const DIMENSIONS = new Set([
 const MAX_EXPORT_ROWS = 2000;
 const MAX_CUSTOM_MONTHS = 120;
 
-function pad2(n) { return String(n).padStart(2, '0'); }
 function pct(a, b) { return b > 0 ? Math.round((a / b) * 1000) / 10 : 0; }
 
 /** 严格校验 YYYY-MM-DD：格式 + 真实日历日期（排除 2026-02-30 这类） */
@@ -259,10 +258,7 @@ function sendXlsx(res, sheets, filename) {
     const ws = xlsx.utils.aoa_to_sheet([s.headers, ...s.rows.slice(0, MAX_EXPORT_ROWS)]);
     xlsx.utils.book_append_sheet(wb, ws, String(s.name).slice(0, 31));
   });
-  const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
-  res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-  res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
-  res.send(buf);
+  sendWorkbook(res, wb, filename);
 }
 
 function parsePaging(query) {

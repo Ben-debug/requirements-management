@@ -5,7 +5,7 @@
 const { getDatabase } = require('../database');
 const path = require('path');
 const fs = require('fs');
-const { walkDir, paginate } = require('../utils');
+const { paginate } = require('../utils');
 const { wrap } = require('../middleware/error-handler');
 const { getMeetingFileDir } = require('../paths');
 
@@ -109,7 +109,7 @@ module.exports = function (app) {
       if (!meeting) return res.status(404).json({ success: false, message: '会议不存在' });
       const meetingDir = getMeetingFileDir();
       if (!fs.existsSync(meetingDir)) return res.json({ success: true, data: [], count: 0 });
-      const files = fs.readdirSync(meetingDir).filter(f => fs.statSync(path.join(meetingDir, f)).isFile());
+      const files = fs.readdirSync(meetingDir, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name);
       const discovered = [];
       for (const file of files) {
         const filePath = path.resolve(path.join(meetingDir, file));

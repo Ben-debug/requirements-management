@@ -9,7 +9,7 @@ const { createUploadMiddleware, removeTempFile } = require('../middleware/upload
 const path = require('path');
 const fs = require('fs');
 const { wrap } = require('../middleware/error-handler');
-const { logApiError } = require('../utils');
+const { logApiError, normalizeTags, tagsToJson } = require('../utils');
 const { getRootDir, getConfigDir, getUploadBaseDir } = require('../paths');
 
 module.exports = function (app) {
@@ -25,6 +25,11 @@ module.exports = function (app) {
     return { value: parts.map(p => p === oldName ? newName : p).join(','), changed: true };
   }
   function collectRenameImpact(db, cat, label) {
+    if (cat === 'tag') {
+      const rows = db.prepare('SELECT tags FROM requirement_orders WHERE tags LIKE ?').all(`%${label}%`);
+      const orders = rows.filter(r => normalizeTags(r.tags).includes(label)).length;
+      return { orders, total: orders };
+    }
     if (cat === 'project') {
       const schedules = db.prepare('SELECT COUNT(*) AS n FROM ccb_schedules WHERE project_name=?').get(label).n;
       return { schedules, total: schedules };
@@ -43,6 +48,18 @@ module.exports = function (app) {
     return { orders, relatedOrders: rel, specDocs: docs, total: orders + rel + docs };
   }
   function applyRenameHistoryUpdate(db, cat, oldName, newName) {
+    if (cat === 'tag') {
+      const rows = db.prepare('SELECT id, tags FROM requirement_orders WHERE tags LIKE ?').all(`%${oldName}%`);
+      const upd = db.prepare("UPDATE requirement_orders SET tags=?, updated_at=datetime('now','localtime') WHERE id=?");
+      let orders = 0;
+      for (const r of rows) {
+        const tags = normalizeTags(r.tags);
+        if (!tags.includes(oldName)) continue;
+        upd.run(tagsToJson(tags.map(t => t === oldName ? newName : t)), r.id);
+        orders++;
+      }
+      return { orders, total: orders };
+    }
     if (cat === 'project') {
       const schedules = db.prepare('UPDATE ccb_schedules SET project_name=? WHERE project_name=?').run(newName, oldName).changes;
       return { schedules, total: schedules };
@@ -127,12 +144,20 @@ module.exports = function (app) {
       if (!stat.isDirectory()) return res.status(400).json({ success: false, message: '不是目录' });
       const items = fs.readdirSync(dirPath, { withFileTypes: true });
       const subdirs = items.filter(item => item.isDirectory() && !item.name.startsWith('.')).map(item => item.name).sort();
+      // Windows 下列出所有可用盘符，否则用户只能从 C:\ 逐级下钻，无法切换到其它磁盘
+      const drives = [];
+      if (process.platform === 'win32') {
+        for (let i = 0; i < 26; i++) {
+          const letter = String.fromCharCode(65 + i) + ':\\';
+          try { if (fs.existsSync(letter)) drives.push(letter); } catch (e) {}
+        }
+      }
       const parent = (() => {
         const resolved = path.resolve(dirPath);
         if (resolved === path.parse(resolved).root) return null;
         return path.dirname(resolved);
       })();
-      res.json({ success: true, data: { current: path.resolve(dirPath), parent, subdirs } });
+      res.json({ success: true, data: { current: path.resolve(dirPath), parent, subdirs, drives } });
   }));
 
   // ---- 配置分类 CRUD ----
@@ -156,7 +181,7 @@ module.exports = function (app) {
   // 部门/项目改名影响预览（只读，不写任何数据）
   app.get('/api/config/:category/rename-impact', wrap((req, res) => {
       const { category } = req.params;
-      if (['department', 'project', 'version'].indexOf(category) === -1) {
+      if (['department', 'project', 'version', 'tag'].indexOf(category) === -1) {
         return res.status(400).json({ success: false, message: '该分类不支持改名预览' });
       }
       const label = String(req.query.label || '').trim();
@@ -214,7 +239,7 @@ module.exports = function (app) {
       if (!current.includes(label) || !next || (next !== label && current.includes(next))) {
         return res.status(400).json({ success: false, message: '修改失败：名称不能为空或与已有项重复，且原条目必须存在' });
       }
-      const hasAlias = ['department', 'project', 'version'].indexOf(category) !== -1;
+      const hasAlias = ['department', 'project', 'version', 'tag'].indexOf(category) !== -1;
       const updateHistory = hasAlias && req.body && req.body.update_history === true;
       const snapshot = config.snapshot();
       let history = null;
@@ -241,7 +266,25 @@ module.exports = function (app) {
       const templateDir = getTemplateDir();
       const templatePath = path.join(templateDir, TEMPLATE_FILENAME);
       const exists = fs.existsSync(templatePath);
-      res.json({ success: true, data: { exists, filename: TEMPLATE_FILENAME, path: templatePath } });
+      res.json({
+        success: true,
+        data: {
+          exists,
+          filename: TEMPLATE_FILENAME,
+          dir: templateDir,
+          path: templatePath,
+          updated_at: exists ? fs.statSync(templatePath).mtime.toISOString() : null
+        }
+      });
+  }));
+
+  // 下载当前已上传的模板（下载后修改可再上传覆盖，始终取最新版本）
+  app.get('/api/config/assessment-template/download', wrap((req, res) => {
+      const templatePath = path.join(getTemplateDir(), TEMPLATE_FILENAME);
+      if (!fs.existsSync(templatePath)) {
+        return res.status(404).json({ success: false, message: '模板不存在，请先上传' });
+      }
+      res.download(templatePath, TEMPLATE_FILENAME);
   }));
 
   app.post('/api/config/assessment-template', uploadTemp.single('file'), wrap((req, res) => {

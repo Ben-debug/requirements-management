@@ -3,7 +3,7 @@ const fs = require('fs');
 const JSZip = require('jszip');
 const config = require('./config');
 const paths = require('./paths');
-const { uniqueFilePath } = require('./utils');
+const { uniqueFilePath, normalizeTags } = require('./utils');
 
 const TEMPLATE_FILENAME = '意向书评估表模板.docx';
 
@@ -117,11 +117,6 @@ function getTemplateDir() {
   return dir;
 }
 
-/** 获取流转文件目录路径 */
-function getFlowFileDir() {
-  return paths.getFlowFileDir();
-}
-
 /**
  * 为单个需求单生成意向书评估表
  */
@@ -132,14 +127,13 @@ async function generateAssessmentForOrder(orderId, meetingId, db) {
   const templatePath = path.join(getTemplateDir(), TEMPLATE_FILENAME);
   if (!fs.existsSync(templatePath)) return { generated: false, message: '请先上传 Word 模板（参数配置 → 模板管理）' };
 
-  if (meetingId) {
-    const existing = db.prepare("SELECT id, file_path FROM flow_files WHERE order_id=? AND file_type='需求意向书及评估表'").get(orderId);
-    if (existing) {
-      if (fs.existsSync(existing.file_path)) {
-        return { generated: false, message: `"${order.order_number}-${order.name}" 已存在，跳过` };
-      }
-      db.prepare("DELETE FROM flow_files WHERE id=?").run(existing.id);
+  // 单需求单与批量共用同一判断：已有生成文件则跳过，文件已被移走则清理失效记录后重新生成
+  const existing = db.prepare("SELECT id, file_path FROM flow_files WHERE order_id=? AND file_type='需求意向书及评估表'").get(orderId);
+  if (existing) {
+    if (fs.existsSync(existing.file_path)) {
+      return { generated: false, message: `"${order.order_number}-${order.name}" 已存在，跳过` };
     }
+    db.prepare("DELETE FROM flow_files WHERE id=?").run(existing.id);
   }
 
   let points, schedules;
@@ -165,6 +159,7 @@ async function generateAssessmentForOrder(orderId, meetingId, db) {
     '需求单编号': order.order_number || '',
     '需求单名称': order.name || '',
     '提出背景': order.background || '',
+    '标签': normalizeTags(order.tags).join('、'),
   };
 
   if (schedules && schedules.length > 0) {
@@ -188,7 +183,7 @@ async function generateAssessmentForOrder(orderId, meetingId, db) {
   const safeName = (order.name || '未命名').replace(/[<>:"/\\|?*]/g, '_');
   const outputFileName = `【需求意向书及评估表】${order.order_number}-${safeName}.docx`;
 
-  const flowDir = getFlowFileDir();
+  const flowDir = paths.getFlowFileDir();
   if (!fs.existsSync(flowDir)) fs.mkdirSync(flowDir, { recursive: true });
 
   const destPath = uniqueFilePath(flowDir, outputFileName);
@@ -204,6 +199,5 @@ async function generateAssessmentForOrder(orderId, meetingId, db) {
 module.exports = {
   generateAssessmentForOrder,
   getTemplateDir,
-  getFlowFileDir,
   TEMPLATE_FILENAME,
 };

@@ -8,6 +8,7 @@ const defaults = {
   system: ['业务服务平台', '会员服务平台', '竞价交易系统', '清算系统'],
   file_type: ['需求服务单', '需求意向书及评估表', '项目需求书'],
   project: [],
+  tag: ['重点', '风险', '待确认'],
   system_alias: [],
   // 部门/项目改名后的历史别名，格式「标准名=旧名1,旧名2」，用于匹配与筛选等价
   department_alias: [],
@@ -41,6 +42,7 @@ if (process.pkg) {
 }
 
 let configCache = null;
+let aliasCache = {};   // 分类 → { 别名: 标准名 }，随配置写入失效
 
 // 应用根目录：与 paths.getRootDir() 一致，但不 require paths.js（避免循环依赖）
 const APP_ROOT = process.pkg ? path.dirname(process.execPath) : path.join(__dirname, '..');
@@ -108,6 +110,7 @@ function load() {
 
 function save() {
   if (!configCache) return;
+  aliasCache = {};  // 配置已变更，别名缓存失效
   fs.writeFileSync(configPath(), JSON.stringify(configCache, null, 2), 'utf-8');
 }
 
@@ -173,7 +176,7 @@ function findSimilarVersion(label) {
 }
 
 // 可改名的分类：系统别名只影响后续扫描；部门/项目/版本改名时可自行选择是否同步更新历史数据
-const EDITABLE_CATEGORIES = new Set(['system_alias', 'department', 'project', 'version']);
+const EDITABLE_CATEGORIES = new Set(['system_alias', 'department', 'project', 'version', 'tag']);
 const ALIAS_CATEGORY = { department: 'department_alias', project: 'project_alias', version: 'version_alias' };
 function isEditable(cat) { return EDITABLE_CATEGORIES.has(cat); }
 
@@ -224,12 +227,16 @@ function getAliasEntries(cat) {
   return out;
 }
 
+// 别名映射按分类缓存：expandNames 在列表/树/扫描中逐行调用，避免每次重新解析配置
 function getAliases(cat) {
-  const map = {};
-  for (const { canonical, aliases } of getAliasEntries(cat)) {
-    for (const alias of aliases) map[alias] = canonical;
+  if (!aliasCache[cat]) {
+    const map = {};
+    for (const { canonical, aliases } of getAliasEntries(cat)) {
+      for (const alias of aliases) map[alias] = canonical;
+    }
+    aliasCache[cat] = map;
   }
-  return map;
+  return aliasCache[cat];
 }
 
 /** 返回与该名称等价的全部名称（标准名 + 历史别名），用于筛选；未知名称原样返回 */
@@ -286,6 +293,7 @@ function setConfigDir(dir) {
   if (!dir || dir === configDir) return;
   configDir = dir;
   configCache = null;  // 强制下次 load() 重新读取新路径
+  aliasCache = {};
 }
 
 function getConfigPath() {

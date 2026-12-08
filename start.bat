@@ -10,7 +10,7 @@ cd /d "%APP_DIR%"
 if errorlevel 1 goto :fail_cd
 
 echo ============================================
-echo   My Workspace v2.8.1
+echo   My Workspace v2.8.2
 echo ============================================
 echo.
 

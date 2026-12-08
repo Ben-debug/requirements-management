@@ -7,6 +7,7 @@
 const { getDatabase, openReadonlyDatabase } = require('../database');
 const { wrap } = require('../middleware/error-handler');
 const xlsx = require('xlsx');
+const { sendWorkbook } = require('../utils');
 
 const MAX_PAGE_SIZE = 200;
 const MAX_EXPORT_ROWS = 2000;
@@ -15,12 +16,12 @@ const MAX_EXPORT_ROWS = 2000;
 const TABLES = {
   requirement_orders: {
     label: '需求单', dateField: 'propose_date',
-    searchable: ['order_number', 'name', 'proposer', 'department', 'related_departments', 'background'],
+    searchable: ['order_number', 'name', 'proposer', 'department', 'related_departments', 'background', 'tags'],
     columns: [
       ['id', 'ID', 'number'], ['order_number', '需求单编号', 'text'], ['name', '需求单名称', 'text'],
       ['department', '业务部门', 'text'], ['related_departments', '关联部门', 'text'],
       ['proposer', '提出人', 'text'], ['propose_date', '提出日期', 'date'],
-      ['business_launch_date', '业务上线预期', 'text'], ['status', '状态', 'text'],
+      ['business_launch_date', '业务上线预期', 'text'], ['status', '状态', 'text'], ['tags', '标签', 'text'],
       ['background', '提出背景', 'text'], ['created_at', '创建时间', 'date'], ['updated_at', '更新时间', 'date']
     ]
   },
@@ -198,12 +199,8 @@ module.exports = function (app) {
       const v = row[c[0]];
       return v === null || v === undefined ? '' : v;
     }));
-    const ws = xlsx.utils.aoa_to_sheet([def.columns.map(c => c[1]), ...rows]);
     const wb = xlsx.utils.book_new();
-    xlsx.utils.book_append_sheet(wb, ws, def.label.slice(0, 31));
-    const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
-    res.set('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.set('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(def.label + '-源表数据.xlsx')}`);
-    res.send(buf);
+    xlsx.utils.book_append_sheet(wb, xlsx.utils.aoa_to_sheet([def.columns.map(c => c[1]), ...rows]), def.label.slice(0, 31));
+    sendWorkbook(res, wb, def.label + '-源表数据.xlsx');
   }));
 };

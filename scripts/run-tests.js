@@ -23,6 +23,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const assert = require('node:assert/strict');
+const crypto = require('crypto');
 const xlsx = require('xlsx');
 
 const ROOT = path.join(__dirname, '..');
@@ -1447,6 +1448,10 @@ test('T. 会议分页筛选', '页面提供筛选栏与分页器', () => {
   assert.ok(js.includes("renderPagination('meetings-pagination'"));
   assert.ok(js.includes('async function loadMeetings(page)'));
   assert.ok(js.includes('resetMeetingFilter'));
+  const meetingsHtml = html.slice(html.indexOf('id="page-meetings"'), html.indexOf('<!-- Files Page -->'));
+  assert.match(meetingsHtml, /orders-header-right[\s\S]*?showCreateMeeting\(\)/, '新建排期会议按钮应在标题行右侧');
+  assert.equal((meetingsHtml.match(/class="filter-bar"/g) || []).length, 2, '会议管理与排期查询均使用筛选栏');
+  assert.ok(meetingsHtml.includes('class="filter-actions"'), '查询/重置按钮应在筛选操作区');
 });
 
 // ==================================================================
@@ -2718,6 +2723,10 @@ test('AN. 只读源表查询', '前端已接入只读查询区块且不提供 SQ
   assert.match(html, /id="config-body-db-inspect"/);
   assert.match(html, /id="page-dbinspect"/);
   assert.match(html, /id="db-inspect-table"/);
+  const pageHtml = html.slice(html.indexOf('id="page-dbinspect"'), html.indexOf('<!-- Upgrade Logs: removed -->'));
+  assert.doesNotMatch(pageHtml, /config-group-header/, '源表查询页面不应再有顶层折叠');
+  assert.match(pageHtml, /class="db-inspect-panel" id="config-body-db-inspect"/, '内容应直接常显');
+  assert.match(pageHtml, /id="db-inspect-count"/, '表数量提示应保留');
   assert.match(js, /function dbInspectQuery\(/);
   assert.match(js, /loadDbInspectTables\(\)/);
   assert.doesNotMatch(html, /id="db-inspect-sql"/, '不应提供 SQL 输入框');
@@ -2961,8 +2970,8 @@ test('AS. 数据概览首页', '默认页、导航项、资源版本与接口注
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   assert.match(html, /data-page="dashboard"/);
   assert.match(html, /id="page-dashboard" class="page-content" style="display:block"/);
-  assert.match(html, /\/js\/pages\/dashboard\.js\?v=2\.8\.1/);
-  assert.match(html, /我的工作平台 v2\.8\.1/);
+  assert.match(html, /\/js\/pages\/dashboard\.js\?v=2\.8\.2/);
+  assert.match(html, /我的工作平台 v2\.8\.2/);
   assert.ok(!/\?v=2\.5\.[01]/.test(html), '所有静态资源缓存参数应已更新');
   const nav = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'navigation.js'), 'utf8');
   assert.match(nav, /\|\| 'dashboard'/);
@@ -2970,7 +2979,7 @@ test('AS. 数据概览首页', '默认页、导航项、资源版本与接口注
   assert.ok(fs.existsSync(path.join(ROOT, 'public', 'js', 'pages', 'dashboard.js')));
   const idx = fs.readFileSync(path.join(ROOT, 'server', 'index.js'), 'utf8');
   assert.match(idx, /require\('\.\/routes\/dashboard'\)\(app\)/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '2.8.1');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version, '2.8.2');
 });
 
 test('AS. 自定义统计范围', '闭区间概览：KPI、逐月桶与回显范围按日过滤', async () => {
@@ -3300,28 +3309,32 @@ test('AV. 升级包', 'upgrade.bat 目录守卫与部署校验齐全，且为 AS
 });
 
 // ------------------------------------------------------------------
-// AW. v2.8.0 → v2.8.1 增量升级包
+// AW. v2.8.1 → v2.8.2 增量升级包
 // ------------------------------------------------------------------
 test('AW. 增量升级包', '文件清单完整且与工作区一致', () => {
-  const pkg = path.join(ROOT, 'Release', 'upgrade-v2.8.0-to-v2.8.1');
+  const pkg = path.join(ROOT, 'Release', 'upgrade-v2.8.1-to-v2.8.2');
   if (!fs.existsSync(pkg)) return;
   const files = [
     'CHANGELOG.md', 'package.json', 'start.bat',
     'public/css/style.css', 'public/index.html', 'public/js/app.js',
-    'public/js/pages/dashboard.js', 'scripts/run-tests.js',
-    'server/routes/dashboard.js', 'server/workflow-stages.js',
-    'upgrade.bat', 'UPGRADE_v2.8.0-to-v2.8.1.md'
+    'public/js/pages/dashboard.js', 'public/js/pages/config.js', 'scripts/run-tests.js',
+    'server/schema.js', 'server/index.js', 'server/apply-upgrade.js', 'server/routes/dashboard.js', 'server/routes/config-routes.js',
+    'server/routes/assessment.js', 'server/routes/upgrade.js', 'server/workflow-stages.js',
+    'upgrade.bat', 'UPGRADE_v2.8.1-to-v2.8.2.md'
   ];
   files.forEach(f => assert.ok(fs.existsSync(path.join(pkg, f)), '升级包缺少 ' + f));
-  files.filter(f => f !== 'upgrade.bat' && f !== 'UPGRADE_v2.8.0-to-v2.8.1.md').forEach(f => {
+  const mf = JSON.parse(fs.readFileSync(path.join(pkg, 'manifest.json'), 'utf8'));
+  assert.equal(mf.version, '2.8.2');
+  assert.ok(mf.files['public/index.html'] && mf.files['server/routes/orders.js']);
+  files.filter(f => f !== 'upgrade.bat' && f !== 'UPGRADE_v2.8.1-to-v2.8.2.md').forEach(f => {
     assert.ok(fs.readFileSync(path.join(pkg, f)).equals(fs.readFileSync(path.join(ROOT, f))),
       '升级包文件与工作区不一致: ' + f);
   });
-  assert.equal(JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version, '2.8.1');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version, '2.8.2');
 });
 
 test('AW. 增量升级包', 'upgrade.bat 守卫与部署校验齐全，且为 ASCII + CRLF', () => {
-  const pkg = path.join(ROOT, 'Release', 'upgrade-v2.8.0-to-v2.8.1');
+  const pkg = path.join(ROOT, 'Release', 'upgrade-v2.8.1-to-v2.8.2');
   if (!fs.existsSync(pkg)) return;
   const batPath = path.join(pkg, 'upgrade.bat');
   const bat = fs.readFileSync(batPath, 'utf8');
@@ -3333,14 +3346,361 @@ test('AW. 增量升级包', 'upgrade.bat 守卫与部署校验齐全，且为 AS
   assert.match(bat, /if not exist "%D%\\server\\routes\\orders\.js" goto :not_install/);
   assert.doesNotMatch(bat, /if not exist "%D%\\data\\config\.json"/);
   assert.match(bat, /if not exist "%D%\\server\\routes\\dashboard\.js" goto :deploy_failed/);
-  assert.match(bat, /findstr \/C:"2\.8\.1"/);
+  assert.match(bat, /server\\schema\.js/, '升级脚本必须部署 schema.js，否则新字段迁移不会执行');
+  assert.match(bat, /findstr \/C:"2\.8\.2"/);
   assert.match(bat, /findstr \/C:"fully_scheduled"/);
-  const doc = fs.readFileSync(path.join(pkg, 'UPGRADE_v2.8.0-to-v2.8.1.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(pkg, 'UPGRADE_v2.8.1-to-v2.8.2.md'), 'utf8');
   assert.match(doc, /自定义/);
   assert.match(doc, /部分排期/);
   assert.match(doc, /Ctrl\+F5/);
   assert.match(doc, /xcopy \/E \/Y/);
-  assert.match(doc, /216 通过/);
+  assert.match(doc, /242 项全部通过/);
+});
+
+// ------------------------------------------------------------------
+// AX. 意向书评估表：单需求单生成与模板下载
+// ------------------------------------------------------------------
+let tplBuffer;
+test('AX. 意向书评估表', '上传有效模板后状态返回目录与最后更新时间', async () => {
+  const JSZip = require('jszip');
+  const zip = new JSZip();
+  zip.file('word/document.xml', '<w:document xmlns:w="x"><w:body><w:p><w:r><w:t>[需求单名称]</w:t></w:r></w:p></w:body></w:document>');
+  tplBuffer = await zip.generateAsync({ type: 'nodebuffer' });
+  const up = await upload('/api/config/assessment-template', {}, 'v2.docx', tplBuffer);
+  assert.equal(up.status, 200);
+  const d = (await call('/api/config/assessment-template')).json();
+  assert.equal(d.data.exists, true);
+  assert.ok(d.data.dir && d.data.path.startsWith(d.data.dir), '应返回模板所在目录');
+  assert.ok(d.data.updated_at, '缺少最后更新时间');
+  assert.equal(path.basename(d.data.path), '意向书评估表模板.docx');
+});
+test('AX. 意向书评估表', '模板可下载且内容与上传一致', async () => {
+  const r = await fetch(BASE + '/api/config/assessment-template/download', { headers: { Authorization: AUTH } });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-disposition') || '', /attachment/);
+  assert.ok(Buffer.from(await r.arrayBuffer()).equals(tplBuffer), '下载内容应为最新模板');
+});
+test('AX. 意向书评估表', '单需求单生成首次成功、再次生成按批量逻辑跳过', async () => {
+  const first = await call('/api/orders/' + orderId + '/generate-assessment', { method: 'POST' });
+  assert.equal(first.status, 200);
+  const d = first.json();
+  assert.equal(d.success, true);
+  assert.equal(d.data.generated, true, JSON.stringify(d));
+  assert.ok(d.data.file_name.startsWith('【需求意向书及评估表】'));
+  const second = (await call('/api/orders/' + orderId + '/generate-assessment', { method: 'POST' })).json();
+  assert.equal(second.data.generated, false);
+  assert.match(second.message, /已存在，跳过/);
+});
+test('AX. 意向书评估表', '前端入口与下载按钮已接线', () => {
+  const app = fs.readFileSync(path.join(ROOT, 'public/js/app.js'), 'utf8');
+  assert.match(app, /window\.generateAssessmentForOrder = generateAssessmentForOrder/);
+  assert.match(app, /window\.downloadAssessmentTemplate = downloadAssessmentTemplate/);
+  const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
+  assert.match(html, /onclick="downloadAssessmentTemplate\(\)"/);
+  assert.match(html, /onclick="generateAssessmentForOrder\(/);
+});
+
+// ------------------------------------------------------------------
+// AY. 需求单标签
+// ------------------------------------------------------------------
+let tagOrderId;
+test('AY. 需求单标签', '默认标签配置与详情回传数组', async () => {
+  const cfg = (await call('/api/config/tag')).json();
+  assert.equal(cfg.success, true);
+  assert.ok(cfg.data.includes('重点'), '默认应含「重点」标签');
+  const d = (await call('/api/orders/' + orderId)).json();
+  assert.ok(Array.isArray(d.data.tags), '详情应回传标签数组');
+});
+test('AY. 需求单标签', '新建/编辑标签归一化去重', async () => {
+  const body = {
+    order_number: 'Y01', name: '标签测试单', department: '清算部', proposer: '测试',
+    propose_date: '2026-12-01', business_launch_date: '2026-12-31', tags: ['重点', '风险', '重点']
+  };
+  const c = await call('/api/orders', { method: 'POST', headers: jsonHeaders, body: JSON.stringify(body) });
+  assert.equal(c.json().success, true, c.text);
+  tagOrderId = c.json().data.id;
+  let d = (await call('/api/orders/' + tagOrderId)).json();
+  assert.deepEqual(d.data.tags, ['重点', '风险'], '重复标签应去重');
+  const u = await call('/api/orders/' + tagOrderId, {
+    method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ ...body, tags: '风险,待确认' })
+  });
+  assert.equal(u.json().success, true, u.text);
+  d = (await call('/api/orders/' + tagOrderId)).json();
+  assert.deepEqual(d.data.tags, ['风险', '待确认'], '逗号串应解析为数组');
+});
+test('AY. 需求单标签', '按标签筛选与全局搜索命中', async () => {
+  const d = (await call('/api/orders?page=1&pageSize=100&tag=' + encodeURIComponent('待确认'))).json();
+  assert.ok(d.items.some(o => o.id === tagOrderId), '筛选结果应含标签单');
+  assert.ok(d.items.every(o => (o.tags || []).includes('待确认')), '筛选结果均含该标签');
+  const s = (await call('/api/search?keyword=' + encodeURIComponent('待确认'))).json();
+  assert.ok(s.data.some(o => o.id === tagOrderId), '搜索应命中标签');
+});
+test('AY. 需求单标签', '导入模板含标签列，导入与导出保留标签', async () => {
+  const wb = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(wb, xlsx.utils.json_to_sheet([{
+    '需求单编号': 'Y02', '需求单名称': '导入标签单', '业务部门': '清算部', '提出人': '测试',
+    '提出日期': '2026-12-02', '业务上线预期': '2026-12-31', '需求点描述': '测试需求点', '标签': '重点,待确认'
+  }]), 'Sheet1');
+  const buf = xlsx.write(wb, { type: 'buffer', bookType: 'xlsx' });
+  const up = await upload('/api/import', {}, 'tag.xlsx', buf);
+  assert.equal(up.status, 200, up.text);
+  const list = (await call('/api/orders?keyword=Y02')).json();
+  const o = list.items.find(x => x.order_number === 'Y02');
+  assert.ok(o, '导入的需求单应可查询');
+  assert.deepEqual(o.tags, ['重点', '待确认']);
+
+  const tplRes = await fetch(BASE + '/api/import/template', { headers: { Authorization: AUTH } });
+  const tplWb = xlsx.read(Buffer.from(await tplRes.arrayBuffer()), { type: 'buffer' });
+  const tplRows = xlsx.utils.sheet_to_json(tplWb.Sheets[tplWb.SheetNames[0]], { header: 1, defval: '' });
+  assert.ok(tplRows[0].includes('标签'), '导入模板应含标签列');
+
+  const expRes = await fetch(BASE + '/api/export', { headers: { Authorization: AUTH } });
+  const expWb = xlsx.read(Buffer.from(await expRes.arrayBuffer()), { type: 'buffer' });
+  const expRows = xlsx.utils.sheet_to_json(expWb.Sheets[expWb.SheetNames[0]], { defval: '' });
+  const exported = expRows.find(r => r['需求单编号'] === 'Y02');
+  assert.ok(exported, '导出应含导入的需求单');
+  assert.equal(exported['标签'], '重点,待确认', '导出标签应为逗号串');
+});
+test('AY. 需求单标签', '标签改名可同步更新历史需求单', async () => {
+  const impact = (await call('/api/config/tag/rename-impact?label=' + encodeURIComponent('待确认'))).json();
+  assert.ok(impact.data.orders >= 2, '影响预览应统计到两张标签单');
+  const up = await call('/api/config/tag/' + encodeURIComponent('待确认'), {
+    method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ label: '已确认', update_history: true })
+  });
+  assert.equal(up.json().success, true, up.text);
+  const d = (await call('/api/orders/' + tagOrderId)).json();
+  assert.deepEqual(d.data.tags, ['风险', '已确认'], '历史标签应同步改名');
+  // 复原配置与历史数据，避免影响后续用例
+  await call('/api/config/tag/' + encodeURIComponent('已确认'), {
+    method: 'PUT', headers: jsonHeaders, body: JSON.stringify({ label: '待确认', update_history: true })
+  });
+});
+test('AY. 需求单标签', '前端表单、列表与筛选已接线', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'orders.js'), 'utf8');
+  const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  ['filter-tag', 'order-tags', 'detail-tags'].forEach(id => assert.ok(html.includes('id="' + id + '"'), '缺少 ' + id));
+  assert.ok(src.includes('name="tags"'), '表单应有多选标签');
+  assert.ok(src.includes('params.tag = tag'), '筛选参数应携带标签');
+  assert.ok(app.includes('window.loadTagCheckboxes = loadTagCheckboxes'));
+});
+
+// ------------------------------------------------------------------
+// AZ. 图表轴样式统一
+// ------------------------------------------------------------------
+test('AZ. 图表轴样式', '部门图与趋势图 X/Y 轴共用样式且不被视口拉伸', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'dashboard.js'), 'utf8');
+  assert.match(css, /\.axis-label\{font-size:10px;fill:#999\}/, '轴标签应有统一样式');
+  assert.doesNotMatch(css, /\.dept-axis-label/, '不应再有部门图专用轴标签字号');
+  const deptFn = src.slice(src.indexOf('function renderDepartmentChart'), src.indexOf('// ---- 通用横条 ----'));
+  const trendFn = src.slice(src.indexOf('function renderTrendChart'), src.indexOf('// ---- 覆盖率仪表条 ----'));
+  for (const [name, fn] of [['部门图', deptFn], ['趋势图', trendFn]]) {
+    assert.ok(fn.includes('l = 38, r = 14, t = 16, b = 36'), name + ' 页边距应统一');
+    assert.ok(fn.includes("class: 'axis-label'"), name + ' X/Y 轴应共用标签样式');
+    assert.ok(fn.includes('Math.max(el.clientWidth || 0,'), name + ' viewBox 应贴合容器，避免文字被拉伸');
+    assert.ok(fn.includes('y: H - 10'), name + ' X 轴标签位置应统一');
+  }
+});
+
+// ------------------------------------------------------------------
+// BA. 配置分区与搜索
+// ------------------------------------------------------------------
+test('BA. 配置分区搜索', '五个语义分区就位且原有配置元素 ID 全部保留', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const page = html.slice(html.indexOf('id="page-config"'), html.indexOf('<!-- Source Table Inspect Page -->'));
+  ['basic', 'dict', 'rule', 'settings', 'ops']
+    .forEach(k => assert.ok(page.includes('data-section="' + k + '"'), '缺少分区：' + k));
+  ['config-search', 'config-search-status'].forEach(id => assert.ok(page.includes('id="' + id + '"'), '缺少搜索框：' + id));
+  ['department', 'version', 'system', 'project', 'tag', 'file_type', 'system_alias', 'template',
+    'nav', 'paths', 'password', 'backup'].forEach(cat => {
+    assert.ok(page.includes('id="config-body-' + cat + '"'), '缺少原配置块：' + cat);
+  });
+});
+test('BA. 配置分区搜索', 'CSS 提供分区、折叠与搜索命中样式', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
+  ['.config-search-bar{', '.config-section{', '.config-section-header{',
+    '.config-section.collapsed .config-section-body{',
+    '.config-item.config-search-hidden', '.config-item.config-search-hit']
+    .forEach(sel => assert.ok(css.includes(sel), '缺少样式：' + sel));
+});
+test('BA. 配置分区搜索', '目录浏览返回可选磁盘列表', async () => {
+  const d = (await call('/api/config/browse')).json();
+  assert.equal(d.success, true);
+  assert.ok(Array.isArray(d.data.drives), '应返回磁盘列表字段');
+  assert.ok(Array.isArray(d.data.subdirs));
+});
+test('BA. 配置分区搜索', '文件夹选择器可切换磁盘', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'config.js'), 'utf8');
+  assert.ok(html.includes('id="folder-picker-drives"'));
+  assert.ok(js.includes('data.drives || []'), '应渲染后端返回的磁盘列表');
+  assert.ok(js.includes("drive.replace(/\\\\/g, '/')"), '盘符应以可解析路径传给 browseDir');
+});
+test('BA. 配置分区搜索', '文件夹选择器不会把提示文案当作路径', () => {
+  const js = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'config.js'), 'utf8');
+  assert.ok(js.includes('looksLikePath'), '应校验占位文案是否形如路径');
+  assert.ok(js.includes('const url = dirPath ?'), '无路径时应走服务端默认目录');
+  assert.ok(js.includes("'/api/config/browse'"));
+  assert.ok(js.indexOf("folderPickerTarget.indexOf('path-')") !== -1, '非路径设置的选择不应触发路径保存提示');
+});
+test('BA. 配置分区搜索', '搜索函数按分组与条目过滤，清空可恢复', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'config.js'), 'utf8');
+  ['function toggleConfigSection(header)', 'function filterConfigGroups()', 'function clearConfigSearch()',
+    "querySelectorAll('#page-config .config-section')", "querySelectorAll('.config-item')",
+    "status.textContent = kw ?", 'filterConfigGroups();'].forEach(s => assert.ok(src.includes(s), '缺少逻辑：' + s));
+  const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  ['toggleConfigSection', 'filterConfigGroups', 'clearConfigSearch']
+    .forEach(fn => assert.ok(app.includes('window.' + fn + ' = ' + fn), '未注册：' + fn));
+});
+
+// ------------------------------------------------------------------
+// BB. 应用升级包检查（只读）
+// ------------------------------------------------------------------
+function makeUpgradePkg(label, version, fromVersion) {
+  const dir = path.join(tmpRoot, 'upgrade-' + label);
+  fs.mkdirSync(dir, { recursive: true });
+  const files = {
+    'package.json': '{"version":"' + version + '"}',
+    'public/index.html': '<html>upgrade</html>',
+    'server/routes/orders.js': '// orders'
+  };
+  const manifest = { version, from_version: fromVersion, title: '测试升级包', changelog: '测试变更', files: {} };
+  Object.keys(files).forEach(rel => {
+    const fp = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
+    fs.writeFileSync(fp, files[rel]);
+    manifest.files[rel] = crypto.createHash('sha256').update(files[rel]).digest('hex');
+  });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
+  return dir;
+}
+function checkUpgrade(dir) {
+  return call('/api/upgrade/check', {
+    method: 'POST', headers: jsonHeaders, body: JSON.stringify({ path: dir })
+  });
+}
+test('BB. 应用升级包检查', '有效升级包通过校验并识别为可升级', async () => {
+  const dir = makeUpgradePkg('valid', '9.9.9', '2.8.2');
+  const r = await checkUpgrade(dir);
+  assert.equal(r.status, 200, r.text);
+  const d = r.json().data;
+  assert.equal(d.status, 'ok');
+  assert.equal(d.canUpgrade, true);
+  assert.equal(d.packageVersion, '9.9.9');
+  assert.equal(d.verifiedFiles, 3);
+  assert.ok(d.totalBytes > 0);
+});
+test('BB. 应用升级包检查', '文件篡改或缺少清单时判为无效', async () => {
+  const dir = makeUpgradePkg('tampered', '9.9.9', '2.8.2');
+  fs.writeFileSync(path.join(dir, 'public/index.html'), 'changed');
+  let d = (await checkUpgrade(dir)).json().data;
+  assert.equal(d.status, 'invalid');
+  assert.ok(d.issues.some(i => i.includes('校验失败')), '应报告校验失败');
+  const empty = path.join(tmpRoot, 'upgrade-empty');
+  fs.mkdirSync(empty, { recursive: true });
+  d = (await checkUpgrade(empty)).json().data;
+  assert.equal(d.status, 'invalid');
+  assert.ok(d.issues.some(i => i.includes('manifest.json')));
+});
+test('BB. 应用升级包检查', '清单越界路径被拒绝且不读取包外文件', async () => {
+  const dir = makeUpgradePkg('traversal', '9.9.9', '2.8.2');
+  const mf = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  mf.files['../../data/config.json'] = crypto.createHash('sha256').update('x').digest('hex');
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(mf));
+  const d = (await checkUpgrade(dir)).json().data;
+  assert.equal(d.status, 'invalid');
+  assert.ok(d.issues.some(i => i.includes('非法文件路径')));
+});
+test('BB. 应用升级包检查', '非法目录参数返回 400', async () => {
+  const r = await checkUpgrade(path.join(tmpRoot, 'not-exist'));
+  assert.equal(r.status, 400);
+});
+test('BB. 应用升级包检查', '运维工具 UI 与全局函数已接线', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'config.js'), 'utf8');
+  const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  ['upgrade-package-path', 'upgrade-check-result', 'upgrade-status'].forEach(id => assert.ok(html.includes('id="' + id + '"'), '缺少 ' + id));
+  assert.ok(js.includes('function checkUpgradePackage()'));
+  assert.ok(js.includes("api('/api/upgrade/check'"));
+  ['checkUpgradePackage', 'clearUpgradeCheck'].forEach(fn => assert.ok(app.includes('window.' + fn + ' = ' + fn)));
+});
+
+// ------------------------------------------------------------------
+// BC. 应用升级触发（测试模式，不真实替换与重启）
+// ------------------------------------------------------------------
+test('BC. 应用升级触发', '未通过检查的升级包不能触发升级', async () => {
+  const dir = makeUpgradePkg('apply-invalid', '9.9.9', '2.8.2');
+  fs.writeFileSync(path.join(dir, 'public/index.html'), 'tampered');
+  const r = await call('/api/upgrade/apply', {
+    method: 'POST', headers: jsonHeaders, body: JSON.stringify({ path: dir })
+  });
+  assert.equal(r.status, 400, r.text);
+  assert.equal(r.json().success, false);
+});
+test('BC. 应用升级触发', 'dry-run 生成计划、备份、状态与升级日志', async () => {
+  testApp.locals.upgradeDryRun = true;
+  const dir = makeUpgradePkg('apply-ok', '9.9.9', '2.8.2');
+  try {
+    const r = await call('/api/upgrade/apply', {
+      method: 'POST', headers: jsonHeaders, body: JSON.stringify({ path: dir })
+    });
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json().success, true);
+    const data = r.json().data;
+    assert.ok(fs.existsSync(data.planPath), '应生成升级计划');
+    assert.ok(fs.existsSync(data.backupDir), '应备份现有程序文件');
+    assert.ok(fs.existsSync(path.join(data.backupDir, 'public/index.html')));
+    const plan = JSON.parse(fs.readFileSync(data.planPath, 'utf8'));
+    assert.equal(plan.targetVersion, '9.9.9');
+    assert.equal(plan.parentPid, process.pid);
+
+    const st = (await call('/api/upgrade/status')).json().data;
+    assert.equal(st.status, 'preparing');
+    assert.equal(st.targetVersion, '9.9.9');
+    assert.equal(st.locked, true);
+
+    const logs = db.prepare("SELECT * FROM upgrade_logs WHERE version='9.9.9'").all();
+    assert.ok(logs.length > 0, '应记录升级日志');
+
+    const again = await call('/api/upgrade/apply', {
+      method: 'POST', headers: jsonHeaders, body: JSON.stringify({ path: dir })
+    });
+    assert.equal(again.status, 409, '进行中应拒绝重复升级');
+  } finally {
+    testApp.locals.upgradeDryRun = false;
+    [path.join(tmpRoot, 'upgrade.lock'), path.join(tmpRoot, 'upgrade-state.json'), path.join(tmpRoot, 'upgrade-plan.json')]
+      .forEach(f => { try { fs.unlinkSync(f); } catch (e) {} });
+  }
+});
+test('BC. 应用升级触发', '执行器可校验、替换并从备份回滚', async () => {
+  const helper = require('../server/apply-upgrade');
+  const pkg = makeUpgradePkg('helper-src', '9.9.9', '2.8.2');
+  const appRoot = path.join(tmpRoot, 'upgrade-fake-app');
+  const backup = path.join(tmpRoot, 'upgrade-fake-backup');
+  fs.mkdirSync(path.join(appRoot, 'public'), { recursive: true });
+  fs.mkdirSync(path.join(backup, 'public'), { recursive: true });
+  fs.writeFileSync(path.join(appRoot, 'public/index.html'), '<html>old</html>');
+  fs.writeFileSync(path.join(backup, 'public/index.html'), '<html>old</html>');
+  const plan = {
+    appRoot, packageDir: pkg, backupDir: backup,
+    files: JSON.parse(fs.readFileSync(path.join(pkg, 'manifest.json'), 'utf8')).files
+  };
+  helper.replaceFiles(plan);
+  helper.verifyFiles(plan);
+  assert.equal(fs.readFileSync(path.join(appRoot, 'public/index.html'), 'utf8'), '<html>upgrade</html>');
+  helper.restore(plan);
+  assert.equal(fs.readFileSync(path.join(appRoot, 'public/index.html'), 'utf8'), '<html>old</html>');
+});
+test('BC. 应用升级触发', '前端升级按钮与状态轮询已接线', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'config.js'), 'utf8');
+  const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  assert.ok(html.includes('id="upgrade-apply-btn"'));
+  assert.ok(html.includes('onclick="applyUpgrade()"'));
+  ['function applyUpgrade()', 'function pollUpgradeStatus()', "fetch('/api/upgrade/status')",
+    "api('/api/upgrade/apply'", "applyBtn.disabled = r.status !== 'ok'"].forEach(s => assert.ok(js.includes(s), '缺少：' + s));
+  ['applyUpgrade', 'pollUpgradeStatus'].forEach(fn => assert.ok(app.includes('window.' + fn + ' = ' + fn)));
 });
 
 // ------------------------------------------------------------------

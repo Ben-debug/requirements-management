@@ -4,7 +4,7 @@
  */
 const { getDatabase } = require('../database');
 const config = require('../config');
-const { encodeName, sendFileInline, sendFileMissing, handleFileOpen, uniqueFilePath, logApiError } = require('../utils');
+const { encodeName, sendFileInline, sendFileMissing, handleFileOpen, uniqueFilePath, moveFile, logApiError, paginate } = require('../utils');
 const { wrap } = require('../middleware/error-handler');
 const path = require('path');
 const fs = require('fs');
@@ -56,8 +56,7 @@ module.exports = function (app) {
       if (file_type) { sql += ' AND f.file_type=?'; listParams.push(file_type); }
       sql += ' ORDER BY f.uploaded_at DESC';
 
-      const { paginate } = require('../utils');
-      const result = paginate(sql, listParams, parseInt(page), parseInt(pageSize));
+      const result = paginate(sql, listParams, page, pageSize);
       const departments = db.prepare('SELECT DISTINCT department FROM requirement_orders WHERE department IS NOT NULL ORDER BY department').all().map(r => r.department);
       const usedProjects = db.prepare("SELECT DISTINCT project_name FROM ccb_schedules WHERE is_project=1 AND project_name IS NOT NULL AND project_name!='' ORDER BY project_name").all().map(r => r.project_name);
       const projects = [...new Set([...config.getCategory('project'), ...usedProjects])];
@@ -143,7 +142,7 @@ module.exports = function (app) {
       const trashPath = path.join(trashDir, trashName);
 
       if (fs.existsSync(f.file_path)) {
-        fs.renameSync(f.file_path, trashPath);
+        moveFile(f.file_path, trashPath);
       }
 
       db.prepare("UPDATE flow_files SET deleted_at=datetime('now','localtime'), file_path=? WHERE id=?")
@@ -155,11 +154,10 @@ module.exports = function (app) {
   app.get('/api/files/trash', wrap((req, res) => {
       const db = getDatabase();
       const { page = 1, pageSize = 20 } = req.query;
-      const { paginate } = require('../utils');
       const sql = `SELECT f.*, ro.order_number, ro.name AS order_name, ro.department
         FROM flow_files f LEFT JOIN requirement_orders ro ON f.order_id=ro.id
         WHERE f.deleted_at IS NOT NULL ORDER BY f.deleted_at DESC`;
-      const result = paginate(sql, [], parseInt(page), parseInt(pageSize));
+      const result = paginate(sql, [], page, pageSize);
       res.json({ success: true, ...result });
   }));
 
@@ -178,7 +176,7 @@ module.exports = function (app) {
       const restoredPath = uniqueFilePath(flowDir, path.basename(f.file_path), f.stored_name || path.basename(f.file_path));
 
       if (fs.existsSync(f.file_path)) {
-        fs.renameSync(f.file_path, restoredPath);
+        moveFile(f.file_path, restoredPath);
       }
 
       db.prepare('UPDATE flow_files SET deleted_at=NULL, file_path=? WHERE id=?')
@@ -202,11 +200,12 @@ module.exports = function (app) {
   app.post('/api/files/trash/clear', wrap((req, res) => {
       const db = getDatabase();
       const trashedFiles = db.prepare('SELECT * FROM flow_files WHERE deleted_at IS NOT NULL').all();
+      const del = db.prepare('DELETE FROM flow_files WHERE id=?');
       let count = 0;
       db.transaction(() => {
         for (const f of trashedFiles) {
           if (fs.existsSync(f.file_path)) { fs.unlinkSync(f.file_path); count++; }
-          db.prepare('DELETE FROM flow_files WHERE id=?').run(f.id);
+          del.run(f.id);
         }
       })();
       res.json({ success: true, message: `回收站已清空，删除 ${count} 个文件` });

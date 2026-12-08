@@ -22,6 +22,8 @@ function getFilterParams() {
   if (isched) params.is_scheduled = isched;
   const meeting = document.getElementById('filter-ccb-meeting')?.value;
   if (meeting) params.meeting_name = meeting;
+  const tag = document.getElementById('filter-tag')?.value;
+  if (tag) params.tag = tag;
   const sort = document.getElementById('filter-sort')?.value || resolvePreference('orders', 'sort');
   if (sort) params.sort = sort;
   const order = document.getElementById('filter-order')?.value || resolvePreference('orders', 'order');
@@ -31,13 +33,17 @@ function getFilterParams() {
   return params;
 }
 
-// CCB 会议下拉选项：保留当前选中项
+// 筛选下拉选项：保留当前选中项
 function fillMeetingFilterOptions(names) {
-  const sel = document.getElementById('filter-ccb-meeting');
+  fillFilterOptions('filter-ccb-meeting', names, '全部会议');
+}
+
+function fillFilterOptions(id, names, placeholder) {
+  const sel = document.getElementById(id);
   if (!sel) return;
   const current = sel.value;
-  sel.innerHTML = '<option value="">全部会议</option>';
-  names.forEach(m => { const o = document.createElement('option'); o.value = m; o.textContent = m; sel.appendChild(o); });
+  sel.innerHTML = `<option value="">${placeholder}</option>`;
+  names.forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
   if (current && Array.from(sel.options).some(o => o.value === current)) sel.value = current;
 }
 
@@ -76,7 +82,7 @@ async function loadOrders() {
 
     const tbody = document.querySelector('#orders-table tbody');
     if (!r.items.length) {
-      tbody.innerHTML = '<tr><td colspan="9"><div class="empty-state"><div class="icon">🔍</div><p>暂无匹配的需求单</p></div></td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10"><div class="empty-state"><div class="icon">🔍</div><p>暂无匹配的需求单</p></div></td></tr>';
       renderPagination('orders-pagination', r, 'gotoOrderPage', 'pagination-page-size');
       bindOrderPageSizeSave();
       return;
@@ -87,18 +93,22 @@ async function loadOrders() {
       const schedCount = (o.schedule_summary || {}).scheduled || 0, totalPoints = (o.schedule_summary || {}).total || 0;
       const projCount = (o.schedule_summary || {}).project_count || 0;
       const projHtml = projCount ? '<span class="badge badge-orange" style="margin-left:4px">📋 立项</span>' : '';
+      const tagsHtml = (o.tags || []).length
+        ? o.tags.map(t => `<span class="badge badge-blue" style="margin-right:3px">${esc(t)}</span>`).join('')
+        : '<span style="font-size:12px;color:#999">—</span>';
       let schedHtml = '';
       if (totalPoints === 0) schedHtml = '<span style="font-size:12px;color:#999">—</span>';
       else if (schedCount === totalPoints) schedHtml = '<span style="font-size:12px;color:#52c41a;font-weight:500">✅ ' + schedCount + '/' + totalPoints + '</span>';
       else if (schedCount > 0) schedHtml = '<span style="font-size:12px;color:#fa8c16;font-weight:500">⏳ ' + schedCount + '/' + totalPoints + '</span>';
       else schedHtml = '<span style="font-size:12px;color:#ff4d4f;font-weight:500">⏳ 0/' + totalPoints + '</span>';
       return `<tr>
-        <td><a href="javascript:void(0)" onclick="window.viewOrder(${o.id})" style="color:#1890ff;font-weight:600;text-decoration:underline">${o.order_number}</a></td>
+        <td><a href="javascript:void(0)" onclick="window.viewOrder(${o.id})" style="color:#1890ff;font-weight:600;text-decoration:underline">${esc(o.order_number)}</a></td>
         <td>${esc(o.name)}</td><td>${esc(o.department || '-')}</td>
         <td>${rds.length ? rds.map(d => '<span class="badge badge-blue">' + esc(d.trim()) + '</span>').join(' ') : '-'}</td>
         <td>${esc(o.proposer || '-')}</td>
-        <td>${o.propose_date || '-'}</td><td>${esc(o.business_launch_date || '-')}</td>
+        <td>${esc(o.propose_date || '-')}</td><td>${esc(o.business_launch_date || '-')}</td>
         <td style="text-align:center">${schedHtml}${projHtml}</td>
+        <td>${tagsHtml}</td>
         <td><div class="action-group"><button class="btn btn-sm" onclick="window.viewOrder(${o.id})">编辑</button><button class="btn btn-sm btn-danger" onclick="window.deleteOrder(${o.id})">删除</button></div></td>
       </tr>`;
     }
@@ -114,7 +124,7 @@ async function loadOrders() {
       });
       let html = '';
       sortKeys.forEach(key => {
-        html += `<tr class="group-header" onclick="toggleOrderGroup(this)" data-collapsed="false"><td colspan="9" style="padding:8px 12px;font-weight:600;font-size:14px;color:#1890ff;background:#e6f7ff;cursor:pointer;user-select:none">📁 ${esc(key)}（${r.grouped[key].length}条） <span class="group-arrow" style="float:right;margin-right:8px">▼</span></td></tr>`;
+        html += `<tr class="group-header" onclick="toggleOrderGroup(this)" data-collapsed="false"><td colspan="10" style="padding:8px 12px;font-weight:600;font-size:14px;color:#1890ff;background:#e6f7ff;cursor:pointer;user-select:none">📁 ${esc(key)}（${r.grouped[key].length}条） <span class="group-arrow" style="float:right;margin-right:8px">▼</span></td></tr>`;
         r.grouped[key].forEach(o => { html += orderRow(o); });
       });
       tbody.innerHTML = html;
@@ -131,10 +141,14 @@ async function loadOrders() {
         r.filters.departments.forEach(d => { const o = document.createElement('option'); o.value = d; o.textContent = d; sel.appendChild(o); });
       }
     }
-    // CCB 会议下拉：首次加载填充一次即可，避免每次翻页/筛选都重建 DOM
+    // CCB 会议/标签下拉：首次加载填充一次即可，避免每次翻页/筛选都重建 DOM 丢失选中项
     if (state.meetingFilterOptions === null && Array.isArray(r.filters?.meetings)) {
       state.meetingFilterOptions = r.filters.meetings;
       fillMeetingFilterOptions(state.meetingFilterOptions);
+    }
+    if (state.tagFilterOptions === null && Array.isArray(r.filters?.tags)) {
+      state.tagFilterOptions = r.filters.tags;
+      fillFilterOptions('filter-tag', state.tagFilterOptions, '全部标签');
     }
   } catch (e) { console.error("loadOrders error:", e); }
 }
@@ -155,6 +169,7 @@ function resetFilters() {
   document.getElementById('filter-is-project').value = '';
   document.getElementById('filter-is-scheduled').value = '';
   document.getElementById('filter-ccb-meeting').value = '';
+  document.getElementById('filter-tag').value = '';
   document.getElementById('filter-group-orders').value = 'none';
   document.getElementById('filter-sort').value = 'order_number';
   document.getElementById('filter-order').value = 'asc';
@@ -186,6 +201,19 @@ function toggleOrderGroup(header) {
 }
 
 // ---- 创建/编辑需求单 ----
+// ---- 需求单标签多选 ----
+async function loadTagCheckboxes(selected) {
+  const container = document.getElementById('order-tags');
+  if (!container) return;
+  const picked = Array.isArray(selected) ? selected : [];
+  try {
+    const tags = (await api('/api/config/tag')).data || [];
+    container.innerHTML = tags.length
+      ? tags.map(t => `<label class="checkbox-label"><input type="checkbox" name="tags" value="${escAttr(t)}" ${picked.includes(t) ? 'checked' : ''}> ${esc(t)}</label>`).join('')
+      : '<span style="font-size:12px;color:#999">暂无标签配置，可在参数配置中添加</span>';
+  } catch (e) { container.innerHTML = ''; }
+}
+
 function showCreateOrder() {
   state.editingOrderId = null;
   document.getElementById('order-modal-title').textContent = '新建需求单';
@@ -193,6 +221,7 @@ function showCreateOrder() {
   document.getElementById('order_number').disabled = false;
   loadDropdowns();
   loadRelatedDeptCheckboxes([]);
+  loadTagCheckboxes([]);
   openModal('order-modal');
 }
 
@@ -212,12 +241,36 @@ async function editOrder(id) {
   document.getElementById('business_launch_date').value = o.business_launch_date || '';
   const rds = o.related_departments ? o.related_departments.split(',').map(s => s.trim()).filter(Boolean) : [];
   loadRelatedDeptCheckboxes(rds);
+  loadTagCheckboxes(o.tags || []);
   openModal('order-modal');
 }
 
 async function deleteOrder(id) {
   if (!confirm('确定删除？')) return;
   try { await api(`/api/orders/${id}`, { method: 'DELETE' }); showToast('已删除', 'success'); loadOrders(); } catch (e) {}
+}
+
+// ---- 一键生成意向书及评估表（单需求单，判断逻辑与批量一致：已存在则跳过）----
+async function generateAssessmentForOrder(orderId, btn) {
+  if (!orderId) { showToast('缺少需求单编号', 'error'); return; }
+  if (!confirm('确定为当前需求单生成需求意向书及评估表？已生成的将自动跳过。')) return;
+  const b = btn || (typeof event !== 'undefined' ? event?.target : null);
+  const orig = b?.textContent || '📝 生成意向书评估表';
+  if (b) { b.disabled = true; b.textContent = '⏳ 生成中...'; }
+  try {
+    const r = await fetch(`/api/orders/${orderId}/generate-assessment`, { method: 'POST' });
+    const d = await r.json();
+    if (!d.success) throw new Error(d.message);
+    const generated = !!d.data?.generated;
+    showToast(d.message || (generated ? '生成成功' : '已存在，跳过'), generated ? 'success' : 'info');
+    const detailEl = document.getElementById('detail-modal');
+    if (detailEl?.classList.contains('open') && Number(document.getElementById('detail-order-id').value) === Number(orderId)) {
+      await viewOrder(orderId);
+    } else {
+      loadOrders();
+    }
+  } catch (e) { showToast(e.message || '生成失败', 'error'); }
+  finally { if (b) { b.disabled = false; b.textContent = orig; } }
 }
 
 // ---- 需求单表单提交 ----
@@ -228,9 +281,10 @@ document.getElementById('order-form')?.addEventListener('submit', async e => {
   const fd = new FormData(form);
   const data = {};
   for (const [key, val] of fd.entries()) {
-    if (key === 'related_departments') { if (!data[key]) data[key] = []; data[key].push(val); }
+    if (key === 'related_departments' || key === 'tags') { if (!data[key]) data[key] = []; data[key].push(val); }
     else data[key] = val;
   }
+  data.tags = data.tags || [];
 
   let hasError = false;
   if (!data.order_number || !/^[A-Z]\d+$/.test(data.order_number)) { showFieldError('order_number', '格式：大写字母开头+数字（如 A01）'); hasError = true; }
@@ -289,6 +343,8 @@ async function viewOrder(id) {
 
     const rds = o.related_departments ? o.related_departments.split(',').filter(Boolean) : [];
     document.getElementById('detail-related-depts').innerHTML = rds.length ? rds.map(d => '<span class="badge badge-blue">' + esc(d.trim()) + '</span>').join(' ') : '-';
+    const tagsEl = document.getElementById('detail-tags');
+    if (tagsEl) tagsEl.innerHTML = (o.tags || []).length ? o.tags.map(t => '<span class="badge badge-blue">' + esc(t) + '</span>').join(' ') : '-';
 
     const batchSel = document.getElementById('file-batch');
     if (batchSel) {
@@ -422,7 +478,7 @@ function renderPointItem(p, oid) {
     ? p.schedules
     : (p.schedule_id ? [{ id: p.schedule_id, system: p.schedule_system, version: p.schedule_version, meeting_name: p.meeting_name, meeting_date: p.meeting_date, is_project: p.is_project, project_name: p.project_name }] : []);
   const has = all.length > 0;
-  const tag = p.sub_batch ? `<span style="display:inline-block;font-size:11px;background:#e6f7ff;color:#1890ff;padding:0 6px;border-radius:3px;margin-left:6px;font-weight:400">子单 ${p.sub_batch}</span>` : '';
+  const tag = p.sub_batch ? `<span style="display:inline-block;font-size:11px;background:#e6f7ff;color:#1890ff;padding:0 6px;border-radius:3px;margin-left:6px;font-weight:400">子单 ${esc(p.sub_batch)}</span>` : '';
   const descId = `pd-${p.id}`;
   const isLong = p.description && p.description.length > 80;
   const schedHtml = has

@@ -4,7 +4,7 @@
  */
 const { getDatabase } = require('../database');
 const config = require('../config');
-const { normalizeDate, paginate, walkDirAsync } = require('../utils');
+const { normalizeDate, paginate, walkDirAsync, selectByIn, normalizeTags, tagsToJson, tagEqualsSql } = require('../utils');
 const { wrap } = require('../middleware/error-handler');
 const path = require('path');
 const fs = require('fs');
@@ -16,54 +16,57 @@ module.exports = function (app) {
   // ---- 需求单列表（筛选 + 分页 + 分组 + 排期摘要） ----
   app.get('/api/orders', wrap((req, res) => {
       const db = getDatabase();
-      const { page = 1, pageSize = 10, department, keyword, date_from, date_to, is_project, is_scheduled, meeting_name, sort = 'created_at', order = 'desc', group_by } = req.query;
-      let sql = 'SELECT id, order_number, name, department, related_departments, proposer, propose_date, business_launch_date, status, created_at, updated_at FROM requirement_orders WHERE 1=1';
+      const { page = 1, pageSize = 10, department, keyword, tag, date_from, date_to, is_project, is_scheduled, meeting_name, sort = 'created_at', order = 'desc', group_by } = req.query;
+      // 筛选条件与排序分开拼装：汇总/分组查询要复用无 ORDER BY 的基础 SQL
+      let baseSql = 'SELECT id, order_number, name, department, related_departments, proposer, propose_date, business_launch_date, status, tags, created_at, updated_at FROM requirement_orders WHERE 1=1';
       const params = [];
       if (department) {
         const names = config.expandNames('department', department);
-        sql += ` AND department IN (${names.map(() => '?').join(',')})`;
+        baseSql += ` AND department IN (${names.map(() => '?').join(',')})`;
         params.push(...names);
       }
       if (keyword) {
         // 与全局搜索保持一致的字段范围，便于「查看全部结果」跳转后看到完整匹配集
         const k = `%${keyword}%`;
-        sql += ' AND (order_number LIKE ? OR name LIKE ? OR proposer LIKE ? OR department LIKE ? OR EXISTS (SELECT 1 FROM requirement_points rp WHERE rp.order_id=requirement_orders.id AND (rp.description LIKE ? OR rp.point_number LIKE ?)))';
+        baseSql += ' AND (order_number LIKE ? OR name LIKE ? OR proposer LIKE ? OR department LIKE ? OR EXISTS (SELECT 1 FROM requirement_points rp WHERE rp.order_id=requirement_orders.id AND (rp.description LIKE ? OR rp.point_number LIKE ?)))';
         params.push(k, k, k, k, k, k);
       }
-      if (date_from) { sql += ' AND propose_date >= ?'; params.push(date_from); }
-      if (date_to) { sql += ' AND propose_date <= ?'; params.push(date_to); }
+      if (tag) {
+        baseSql += ` AND ${tagEqualsSql('requirement_orders.tags')}`;
+        params.push(tag);
+      }
+      if (date_from) { baseSql += ' AND propose_date >= ?'; params.push(date_from); }
+      if (date_to) { baseSql += ' AND propose_date <= ?'; params.push(date_to); }
+      const hasSchedule = "EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id)";
       if (is_project === '1') {
-        sql += " AND EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id AND cs.is_project=1)";
+        baseSql += ` AND EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id AND cs.is_project=1)`;
       } else if (is_project === '0') {
-        sql += " AND NOT EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id AND cs.is_project=1)";
+        baseSql += ` AND NOT EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id AND cs.is_project=1)`;
       }
       if (is_scheduled === '1') {
-        sql += " AND EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id)";
+        baseSql += ` AND ${hasSchedule}`;
       } else if (is_scheduled === '2') {
-        sql += " AND EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id)";
-        sql += " AND EXISTS (SELECT 1 FROM requirement_points rp WHERE rp.order_id=requirement_orders.id AND NOT EXISTS (SELECT 1 FROM ccb_schedules cs WHERE cs.point_id=rp.id))";
+        // 部分排期：有排期，且仍存在未排期的需求点
+        baseSql += ` AND ${hasSchedule} AND EXISTS (SELECT 1 FROM requirement_points rp WHERE rp.order_id=requirement_orders.id AND NOT EXISTS (SELECT 1 FROM ccb_schedules cs WHERE cs.point_id=rp.id))`;
       } else if (is_scheduled === '0') {
-        sql += " AND NOT EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id)";
+        baseSql += ` AND NOT ${hasSchedule}`;
       }
       if (meeting_name) {
         // 兜底会议名 '-' 用精确匹配，避免 LIKE '%-' 命中所有含连字符的会议
         const exactFallback = meeting_name === '-';
-        sql += ` AND EXISTS (SELECT 1 FROM ccb_schedules cs JOIN ccb_meetings cm ON cs.meeting_id=cm.id WHERE cs.order_id=requirement_orders.id AND cm.meeting_name ${exactFallback ? "= '-'" : 'LIKE ?'})`;
+        baseSql += ` AND EXISTS (SELECT 1 FROM ccb_schedules cs JOIN ccb_meetings cm ON cs.meeting_id=cm.id WHERE cs.order_id=requirement_orders.id AND cm.meeting_name ${exactFallback ? "= '-'" : 'LIKE ?'})`;
         if (!exactFallback) params.push(`%${meeting_name}%`);
       }
       // 排序白名单
       const sortFields = { 'created_at': 'created_at', 'order_number': 'order_number', 'propose_date': 'propose_date', 'department': 'department', 'name': 'name' };
       const sortCol = sortFields[sort] || 'created_at';
       const sortDir = order === 'asc' ? 'ASC' : 'DESC';
-      if (sort === 'order_number') {
-        sql += ` ORDER BY SUBSTR(order_number, 1, 1) ${sortDir}, CAST(SUBSTR(order_number, 2) AS INTEGER) ${sortDir}`;
-      } else {
-        sql += ` ORDER BY ${sortCol} ${sortDir}`;
-      }
-      const result = paginate(sql, params, parseInt(page), parseInt(pageSize));
+      const orderBy = sort === 'order_number'
+        ? `SUBSTR(order_number, 1, 1) ${sortDir}, CAST(SUBSTR(order_number, 2) AS INTEGER) ${sortDir}`
+        : `${sortCol} ${sortDir}`;
+      const result = paginate(`${baseSql} ORDER BY ${orderBy}`, params, page, pageSize);
 
       // 汇总按全部筛选结果统计，不受分页与分组展示影响
-      const baseSql = sql.replace(/ORDER BY.*$/, '');
       const querySummary = db.prepare(`SELECT
           COUNT(DISTINCT f.id) AS orders,
           COUNT(DISTINCT rp.id) AS points,
@@ -75,11 +78,8 @@ module.exports = function (app) {
 
       // 分组处理
       let grouped = null;
-      if (group_by && group_by === 'department') {
-        const sortBy = sort === 'order_number'
-          ? `SUBSTR(order_number, 1, 1) ${sortDir}, CAST(SUBSTR(order_number, 2) AS INTEGER) ${sortDir}`
-          : `${sortCol} ${sortDir}`;
-        const allItems = db.prepare(`SELECT * FROM (${sql.replace(/ORDER BY.*$/, '')}) ORDER BY department, ${sortBy}`).all(...params);
+      if (group_by === 'department') {
+        const allItems = db.prepare(`${baseSql} ORDER BY department, ${orderBy}`).all(...params);
         grouped = {};
         allItems.forEach(o => {
           const key = o.department || '未指定';
@@ -94,15 +94,20 @@ module.exports = function (app) {
         ...(grouped ? Object.values(grouped).flat().map(o => o.id) : [])
       ])];
       const summary = getScheduleSummary(allIds, db);
-      const enrich = (o) => { o.schedule_summary = summary[o.id] || { total: 0, scheduled: 0 }; return o; };
+      const enrich = (o) => {
+        o.tags = normalizeTags(o.tags);
+        o.schedule_summary = summary[o.id] || { total: 0, scheduled: 0 };
+        return o;
+      };
       result.items = result.items.map(enrich);
       if (grouped) {
         Object.keys(grouped).forEach(k => { grouped[k] = grouped[k].map(enrich); });
       }
 
       const departments = config.getCategory('department');
+      const tags = config.getCategory('tag');
       const meetings = db.prepare('SELECT DISTINCT meeting_name FROM ccb_meetings ORDER BY meeting_name').all().map(m => m.meeting_name);
-      res.json({ success: true, ...result, grouped, summary: querySummary, filters: { departments, meetings } });
+      res.json({ success: true, ...result, grouped, summary: querySummary, filters: { departments, meetings, tags } });
   }));
 
   // ---- 需求单详情 ----
@@ -110,6 +115,7 @@ module.exports = function (app) {
       const db = getDatabase();
       const order = db.prepare('SELECT * FROM requirement_orders WHERE id=?').get(req.params.id);
       if (!order) return res.status(404).json({ success: false });
+      order.tags = normalizeTags(order.tags);
       const points = db.prepare('SELECT * FROM requirement_points WHERE order_id=? ORDER BY id').all(req.params.id);
       const files = db.prepare('SELECT * FROM flow_files WHERE order_id=? AND deleted_at IS NULL ORDER BY id').all(req.params.id);
       const schedules = db.prepare(`SELECT cs.*, cm.meeting_name, cm.meeting_date FROM ccb_schedules cs JOIN ccb_meetings cm ON cs.meeting_id=cm.id WHERE cs.order_id=?`).all(req.params.id);
@@ -229,19 +235,20 @@ module.exports = function (app) {
   // ---- 创建需求单 ----
   app.post('/api/orders', wrap((req, res) => {
       const db = getDatabase();
-      const { order_number, name, department, related_departments, proposer, propose_date, business_launch_date, background } = req.body;
+      const { order_number, name, department, related_departments, proposer, propose_date, business_launch_date, background, tags } = req.body;
       if (!/^[A-Z]\d+$/.test(order_number)) return res.status(400).json({ success: false, message: '编号格式不正确（需大写字母开头+数字，如 A01）' });
       if (db.prepare('SELECT id FROM requirement_orders WHERE order_number=?').get(order_number)) return res.status(400).json({ success: false, message: '编号已存在' });
       const rds = related_departments ? (Array.isArray(related_departments) ? related_departments.join(',') : related_departments) : '';
       const nd = normalizeDate(propose_date);
-      const r = db.prepare('INSERT INTO requirement_orders (order_number,name,department,related_departments,proposer,propose_date,business_launch_date,background) VALUES (?,?,?,?,?,?,?,?)').run(order_number, name, department, rds, proposer, nd, business_launch_date, background);
+      const tagsJson = tagsToJson(tags);
+      const r = db.prepare('INSERT INTO requirement_orders (order_number,name,department,related_departments,proposer,propose_date,business_launch_date,background,tags) VALUES (?,?,?,?,?,?,?,?,?)').run(order_number, name, department, rds, proposer, nd, business_launch_date, background, tagsJson);
       res.json({ success: true, data: { id: r.lastInsertRowid } });
   }));
 
   // ---- 更新需求单 ----
   app.put('/api/orders/:id', wrap((req, res) => {
       const db = getDatabase();
-      const { order_number, name, department, related_departments, proposer, propose_date, business_launch_date, background } = req.body;
+      const { order_number, name, department, related_departments, proposer, propose_date, business_launch_date, background, tags } = req.body;
       if (order_number) {
         if (!/^[A-Z]\d+$/.test(order_number)) return res.status(400).json({ success: false, message: '编号格式不正确（需大写字母开头+数字，如 A01）' });
         const dup = db.prepare('SELECT id FROM requirement_orders WHERE order_number=? AND id!=?').get(order_number, req.params.id);
@@ -249,10 +256,11 @@ module.exports = function (app) {
       }
       const rds = related_departments ? (Array.isArray(related_departments) ? related_departments.join(',') : related_departments) : '';
       const nd = normalizeDate(propose_date);
+      const tagsJson = tagsToJson(tags);
       if (order_number) {
-        db.prepare("UPDATE requirement_orders SET order_number=?,name=?,department=?,related_departments=?,proposer=?,propose_date=?,business_launch_date=?,background=?,updated_at=datetime('now','localtime') WHERE id=?").run(order_number, name, department, rds, proposer, nd, business_launch_date, background, req.params.id);
+        db.prepare("UPDATE requirement_orders SET order_number=?,name=?,department=?,related_departments=?,proposer=?,propose_date=?,business_launch_date=?,background=?,tags=?,updated_at=datetime('now','localtime') WHERE id=?").run(order_number, name, department, rds, proposer, nd, business_launch_date, background, tagsJson, req.params.id);
       } else {
-        db.prepare("UPDATE requirement_orders SET name=?,department=?,related_departments=?,proposer=?,propose_date=?,business_launch_date=?,background=?,updated_at=datetime('now','localtime') WHERE id=?").run(name, department, rds, proposer, nd, business_launch_date, background, req.params.id);
+        db.prepare("UPDATE requirement_orders SET name=?,department=?,related_departments=?,proposer=?,propose_date=?,business_launch_date=?,background=?,tags=?,updated_at=datetime('now','localtime') WHERE id=?").run(name, department, rds, proposer, nd, business_launch_date, background, tagsJson, req.params.id);
       }
       res.json({ success: true });
   }));
@@ -297,8 +305,8 @@ module.exports = function (app) {
       const kw = String(req.query.keyword || '').trim();
       if (!kw) return res.json({ success: true, data: [], total: 0, truncated: false });
       const like = `%${kw}%`;
-      const where = 'ro.order_number LIKE ? OR ro.name LIKE ? OR ro.department LIKE ? OR ro.proposer LIKE ? OR rp.description LIKE ? OR rp.point_number LIKE ?';
-      const params = [like, like, like, like, like, like];
+      const where = 'ro.order_number LIKE ? OR ro.name LIKE ? OR ro.department LIKE ? OR ro.proposer LIKE ? OR rp.description LIKE ? OR rp.point_number LIKE ? OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(ro.tags) THEN ro.tags ELSE \'[]\' END) WHERE value LIKE ?)';
+      const params = [like, like, like, like, like, like, like];
       // 先统计全量匹配数，供前端提示结果是否被 50 条上限截断
       const total = db.prepare(`SELECT COUNT(*) AS c FROM (SELECT DISTINCT ro.id FROM requirement_orders ro LEFT JOIN requirement_points rp ON ro.id=rp.order_id WHERE ${where})`).get(...params).c;
       // 限制结果条数，并批量取需求点/排期，避免每个订单各查两次（N+1）
@@ -365,13 +373,12 @@ function attachSchedules(point, byPoint) {
 // ---- 排期摘要：按需求点去重，避免一点多排期导致计数虚高 ----
 function getScheduleSummary(orderIds, db) {
   if (!orderIds.length) return {};
-  const placeholders = orderIds.map(() => '?').join(',');
-  const rows = db.prepare(`SELECT rp.order_id,
+  const rows = selectByIn(db, `SELECT rp.order_id,
     COUNT(DISTINCT rp.id) as total,
     COUNT(DISTINCT cs.point_id) as scheduled,
     COUNT(DISTINCT CASE WHEN cs.is_project=1 THEN cs.id END) as project_count
     FROM requirement_points rp LEFT JOIN ccb_schedules cs ON cs.point_id=rp.id
-    WHERE rp.order_id IN (${placeholders}) GROUP BY rp.order_id`).all(...orderIds);
+    WHERE rp.order_id IN (__IDS__) GROUP BY rp.order_id`, orderIds);
   const map = {};
   rows.forEach(r => { map[r.order_id] = { total: r.total, scheduled: r.scheduled, project_count: r.project_count || 0 }; });
   return map;

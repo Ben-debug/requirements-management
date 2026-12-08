@@ -49,7 +49,7 @@ async function loadMeetings(page) {
             <button class="btn btn-sm btn-danger" onclick="deleteMeeting(${m.id})">删除</button>
           </div>
         </div>
-        <div class="sched-meta">日期: ${m.meeting_date}${m.notes ? ' | ' + esc(m.notes) : ''}</div>
+        <div class="sched-meta">日期: ${esc(m.meeting_date)}${m.notes ? ' | ' + esc(m.notes) : ''}</div>
         ${summaryHtml}
         ${open ? `<div class="sched-tags"><span class="sched-tag">📎 <a href="${open.url}" style="color:#333;text-decoration:none" target="_blank" title="${open.title}">${esc(m.file_name)}</a></span>${open.previewable ? `<a href="${open.downloadUrl}" target="_blank" style="font-size:12px;color:#1890ff" title="下载纪要文件">📥 下载</a>` : ''}</div>` : ''}
       </div>`;

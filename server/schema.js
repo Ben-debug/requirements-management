@@ -8,7 +8,7 @@ function initDatabase(db) {
     CREATE TABLE IF NOT EXISTS requirement_orders (
       id INTEGER PRIMARY KEY AUTOINCREMENT, order_number TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
       department TEXT, related_departments TEXT, proposer TEXT, propose_date TEXT, business_launch_date TEXT,
-      status TEXT DEFAULT 'draft', created_at TEXT DEFAULT (datetime('now','localtime')),
+      status TEXT DEFAULT 'draft', tags TEXT DEFAULT '[]', created_at TEXT DEFAULT (datetime('now','localtime')),
       updated_at TEXT DEFAULT (datetime('now','localtime'))
     );
     CREATE TABLE IF NOT EXISTS requirement_points (
@@ -84,6 +84,7 @@ function initDatabase(db) {
   try { db.exec("ALTER TABLE requirement_points ADD COLUMN sub_batch TEXT"); } catch (e) {}
   try { db.exec("ALTER TABLE flow_files ADD COLUMN sub_batch TEXT"); } catch (e) {}
   try { db.exec("ALTER TABLE requirement_orders ADD COLUMN background TEXT"); } catch (e) {}
+  try { db.exec("ALTER TABLE requirement_orders ADD COLUMN tags TEXT DEFAULT '[]'"); } catch (e) {}
   try { db.exec("ALTER TABLE ccb_schedules ADD COLUMN is_project INTEGER DEFAULT 0"); } catch (e) {}
   try { db.exec("ALTER TABLE ccb_schedules ADD COLUMN project_name TEXT"); } catch (e) {}
   try { db.exec("ALTER TABLE spec_documents ADD COLUMN notes TEXT DEFAULT ''"); } catch (e) {}

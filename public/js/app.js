@@ -17,7 +17,7 @@ const state = {
   editingOrderId: null, editingPointId: null, editingMeetingId: null, editingScheduleId: null,
   orderPage: 1, schedulePage: 1, specPage: 1,
   ledgerPage: 1, ledgerTab: 'ledger-discipline', editingLedgerId: null,
-  meetingFilterOptions: null,
+  meetingFilterOptions: null, tagFilterOptions: null,
   prefs: null
 };
 
@@ -42,6 +42,13 @@ window.logout = logout;
 
 // ---- config.js ----
 window.switchConfigTab = switchConfigTab;
+window.toggleConfigSection = toggleConfigSection;
+window.filterConfigGroups = filterConfigGroups;
+window.clearConfigSearch = clearConfigSearch;
+window.checkUpgradePackage = checkUpgradePackage;
+window.clearUpgradeCheck = clearUpgradeCheck;
+window.applyUpgrade = applyUpgrade;
+window.pollUpgradeStatus = pollUpgradeStatus;
 window.loadConfig = loadConfig;
 window.showAddConfig = showAddConfig;
 window.addConfigItem = addConfigItem;
@@ -53,6 +60,7 @@ window.openFolderPicker = openFolderPicker;
 window.browseDir = browseDir;
 window.loadTemplateStatus = loadTemplateStatus;
 window.uploadTemplate = uploadTemplate;
+window.downloadAssessmentTemplate = downloadAssessmentTemplate;
 window.deleteTemplate = deleteTemplate;
 window.changePassword = changePassword;
 window.loadDropdowns = loadDropdowns;
@@ -69,9 +77,11 @@ window.resetFilters = resetFilters;
 window.gotoOrderPage = gotoOrderPage;
 window.toggleOrderGroup = toggleOrderGroup;
 window.showCreateOrder = showCreateOrder;
+window.loadTagCheckboxes = loadTagCheckboxes;
 window.viewOrder = viewOrder;
 window.editOrder = editOrder;
 window.deleteOrder = deleteOrder;
+window.generateAssessmentForOrder = generateAssessmentForOrder;
 window.showAddPoint = showAddPoint;
 window.editPoint = editPoint;
 window.deletePoint = deletePoint;

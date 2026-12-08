@@ -32,13 +32,6 @@ function createUploadMiddleware(destDir) {
 }
 
 /**
- * 获取允许的文件扩展名列表（供外部引用）
- */
-function getAllowedExtensions() {
-  return [...ALLOWED_EXTENSIONS];
-}
-
-/**
  * 清理 multer 落盘的临时文件（幂等，可安全重复调用）
  * 上传路由在 finally 中调用，确保校验失败或异常时不残留临时文件
  */
@@ -48,4 +41,4 @@ function removeTempFile(req) {
   try { fs.rmSync(p, { force: true }); } catch (e) {}
 }
 
-module.exports = { createUploadMiddleware, getAllowedExtensions, removeTempFile, MAX_FILE_SIZE };
+module.exports = { createUploadMiddleware, removeTempFile };

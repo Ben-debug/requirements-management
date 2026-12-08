@@ -4,20 +4,12 @@
  */
 const { getDatabase } = require('../database');
 const config = require('../config');
-const { normalizeDate, logApiError } = require('../utils');
+const { normalizeDate, logApiError, pad2, selectByIn, sendWorkbook, normalizeTags, tagsToJson } = require('../utils');
 const { wrap } = require('../middleware/error-handler');
-const { createUploadMiddleware } = require('../middleware/upload');
+const { createUploadMiddleware, removeTempFile } = require('../middleware/upload');
 const xlsx = require('xlsx');
-const path = require('path');
-const fs = require('fs');
-const crypto = require('crypto');
 const { getUploadBaseDir } = require('../paths');
 const { STAGE_LABELS, orderStageSql } = require('../workflow-stages');
-
-/** 并发安全的临时文件名：时间戳 + 随机串，避免同一时刻的下载互相覆盖或误删 */
-function tempFileName(prefix, ext) {
-  return `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;
-}
 
 module.exports = function (app) {
 
@@ -73,14 +65,12 @@ module.exports = function (app) {
     try {
       const wb = xlsx.utils.book_new();
       const ws = xlsx.utils.aoa_to_sheet([
-        ['需求单编号', '需求单名称', '业务部门', '关联部门', '提出人', '提出日期', '业务上线预期', '需求点编号', '需求点描述', '涉及系统', '上线版本', 'CCB会议', '会议日期', '会议备注', '是否立项'],
+        ['需求单编号', '需求单名称', '业务部门', '关联部门', '提出人', '提出日期', '业务上线预期', '需求点编号', '需求点描述', '涉及系统', '上线版本', 'CCB会议', '会议日期', '会议备注', '是否立项', '标签'],
         ['A01', '示例需求', '交易中心', '清算部,交割储运部', '张三', '2026-06-01', '2026-07-15', '', '示例功能描述', '交易系统', 'v1.0', '6月CCB会议', '2026-06-20', '', '是'],
         ['A01', '', '', '', '', '', '', '', '功能二 | 功能三', '交易系统 | 清算系统', 'v1.0 | v2.0', '', '', '', '否'],
       ]);
       xlsx.utils.book_append_sheet(wb, ws, '需求单');
-      const tmpPath = path.join(getUploadBaseDir(), tempFileName('template', '.xlsx'));
-      xlsx.writeFile(wb, tmpPath);
-      res.download(tmpPath, '需求单导入模板.xlsx', () => { try { fs.unlinkSync(tmpPath); } catch (e) {} });
+      sendWorkbook(res, wb, '需求单导入模板.xlsx');
     } catch (err) {
       logApiError(req, err, '模板生成失败');
       res.status(500).json({ success: false, message: '模板生成失败：' + err.message });
@@ -94,24 +84,20 @@ module.exports = function (app) {
       if (!req.file) return res.status(400).json({ success: false, message: '请选择文件' });
 
       // 验证 Excel 文件
-      let wb, data;
+      let data;
       try {
-        wb = xlsx.readFile(req.file.path);
+        const wb = xlsx.readFile(req.file.path);
         if (!wb.Sheets || !wb.SheetNames || !wb.SheetNames[0]) throw new Error();
-        const ws = wb.Sheets[wb.SheetNames[0]];
-        data = xlsx.utils.sheet_to_json(ws, { raw: false, defval: '' });
+        data = xlsx.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { raw: false, defval: '' });
       } catch (e) {
-        try { fs.unlinkSync(req.file.path); } catch (ex) {}
         return res.status(400).json({ success: false, message: '文件格式无法识别，请使用 .xlsx 文件' });
       }
 
       if (!data || data.length === 0) {
-        try { fs.unlinkSync(req.file.path); } catch (ex) {}
         return res.status(400).json({ success: false, message: 'Excel 文件中没有数据，请确认 Sheet 名称是否正确' });
       }
 
       if (!data[0].hasOwnProperty('需求单编号')) {
-        try { fs.unlinkSync(req.file.path); } catch (ex) {}
         const cols = Object.keys(data[0]).join('、');
         return res.status(400).json({ success: false, message: `未找到"需求单编号"列。当前列名：${cols}。请使用导入模板，列名必须完全一致。` });
       }
@@ -119,10 +105,14 @@ module.exports = function (app) {
       const db = getDatabase();
       let orderCount = 0, pointCount = 0, meetingCount = 0, scheduleCount = 0, skipped = 0;
       const warnings = [];
-      const insO = db.prepare('INSERT OR IGNORE INTO requirement_orders (order_number,name,department,related_departments,proposer,propose_date,business_launch_date) VALUES (?,?,?,?,?,?,?)');
+      const insO = db.prepare('INSERT OR IGNORE INTO requirement_orders (order_number,name,department,related_departments,proposer,propose_date,business_launch_date,tags) VALUES (?,?,?,?,?,?,?,?)');
+      const selO = db.prepare('SELECT id FROM requirement_orders WHERE order_number=?');
       const insP = db.prepare('INSERT INTO requirement_points (order_id,point_number,description,system,version) VALUES (?,?,?,?,?)');
       const insS = db.prepare('INSERT INTO ccb_schedules (meeting_id,order_id,point_id,system,version,is_project) VALUES (?,?,?,?,?,?)');
       const updP = db.prepare('UPDATE requirement_points SET system=?, version=? WHERE id=?');
+      const selMaxPoint = db.prepare('SELECT point_number FROM requirement_points WHERE order_id=? ORDER BY id DESC LIMIT 1');
+      const selMeeting = db.prepare('SELECT id FROM ccb_meetings WHERE meeting_name=?');
+      const insMeeting = db.prepare('INSERT INTO ccb_meetings (meeting_name,meeting_date,notes) VALUES (?,?,?)');
       const orderSeqs = {};
       let rowNum = 0;
 
@@ -139,10 +129,10 @@ module.exports = function (app) {
 
           // --- 1. 创建/匹配需求单 ---
           const rds = row['关联部门'] ? String(row['关联部门']).trim() : '';
-          const r = insO.run(on, row['需求单名称'] || '', row['业务部门'] || '', rds, row['提出人'] || '', normalizeDate(row['提出日期']), row['业务上线预期'] || '');
+          const r = insO.run(on, row['需求单名称'] || '', row['业务部门'] || '', rds, row['提出人'] || '', normalizeDate(row['提出日期']), row['业务上线预期'] || '', tagsToJson(row['标签']));
           const isNewOrder = r.changes > 0;
           if (isNewOrder) orderCount++;
-          const order = db.prepare('SELECT id FROM requirement_orders WHERE order_number=?').get(on);
+          const order = selO.get(on);
           if (!order) continue;
 
           if (!isNewOrder) {
@@ -170,7 +160,7 @@ module.exports = function (app) {
           }
 
           if (!orderSeqs[on]) {
-            const maxP = db.prepare("SELECT point_number FROM requirement_points WHERE order_id=? ORDER BY id DESC LIMIT 1").get(order.id);
+            const maxP = selMaxPoint.get(order.id);
             orderSeqs[on] = maxP ? (parseInt((maxP.point_number.match(/(\d{3})$/) || [])[1]) || 0) + 1 : 1;
           }
 
@@ -199,10 +189,10 @@ module.exports = function (app) {
           // --- 3. 创建排期 ---
           const meetingName = row['CCB会议'] ? String(row['CCB会议']).trim() : '';
           if (meetingName) {
-            let meeting = db.prepare('SELECT id FROM ccb_meetings WHERE meeting_name=?').get(meetingName);
+            let meeting = selMeeting.get(meetingName);
             if (!meeting) {
-              db.prepare('INSERT INTO ccb_meetings (meeting_name,meeting_date,notes) VALUES (?,?,?)').run(meetingName, normalizeDate(row['会议日期']), row['会议备注'] || '');
-              meeting = db.prepare('SELECT id FROM ccb_meetings WHERE meeting_name=?').get(meetingName);
+              const m = insMeeting.run(meetingName, normalizeDate(row['会议日期']), row['会议备注'] || '');
+              meeting = { id: m.lastInsertRowid };
               meetingCount++;
             }
             const isProject = row['是否立项'] ? (String(row['是否立项']).trim() === '是' ? 1 : 0) : 0;
@@ -215,34 +205,18 @@ module.exports = function (app) {
         }
       })();
 
-      try { fs.unlinkSync(req.file.path); } catch (e) {}
-
       const result = { orderCount, pointCount, meetingCount, scheduleCount, skipped };
       if (warnings.length > 0) result.warnings = warnings;
       res.json({ success: true, data: result });
     } catch (err) {
-      try { fs.unlinkSync(req.file.path); } catch (e) {}
       logApiError(req, err, '导入失败');
       res.status(500).json({ success: false, message: '导入失败：' + err.message });
+    } finally {
+      removeTempFile(req);
     }
   });
 
   // ==================== 内部辅助 ====================
-
-  function pad2(n) {
-    return String(n).padStart(2, '0');
-  }
-
-  /** 按 id 列表分块查询，避免 IN 参数过多触发 SQLite 变量上限；SQL 中用 __IDS__ 占位 */
-  function selectByIn(db, sql, ids, chunkSize = 500) {
-    const rows = [];
-    for (let i = 0; i < ids.length; i += chunkSize) {
-      const chunk = ids.slice(i, i + chunkSize);
-      const placeholders = chunk.map(() => '?').join(',');
-      rows.push(...db.prepare(sql.replace('__IDS__', placeholders)).all(...chunk));
-    }
-    return rows;
-  }
 
   function exportOrdersToExcel(orders, res) {
     const db = getDatabase();
@@ -272,13 +246,14 @@ module.exports = function (app) {
     for (const o of orders) {
       const points = pointsByOrder.get(o.id) || [];
       const projCols = { '是否立项': '' };
+      const tagsText = normalizeTags(o.tags).join(',');
       if (points.length === 0) {
         rows.push(Object.assign({
           '需求单编号': o.order_number, '需求单名称': o.name, '业务部门': o.department || '', '关联部门': o.related_departments || '',
           '提出人': o.proposer || '', '提出日期': o.propose_date || '', '状态': STAGE_LABELS[stageById.get(o.id)] || '',
           '提出背景': o.background || '', '业务上线预期': o.business_launch_date || '',
           '需求点编号': '', '需求点描述': '', '涉及系统': '', '上线版本': '', 'CCB会议': '', '排期日期': ''
-        }, projCols));
+        }, projCols, { '标签': tagsText }));
       } else {
         for (const p of points) {
           const sche = schedByPoint.get(p.id);
@@ -290,22 +265,14 @@ module.exports = function (app) {
             '涉及系统': sche ? sche.system : (p.system || ''), '上线版本': sche ? sche.version : (p.version || ''),
             'CCB会议': sche ? sche.meeting_name : '',
             '排期日期': sche ? (sche.meeting_name === '-' ? '' : sche.meeting_date) : ''
-          }, { '是否立项': sche ? (sche.is_project ? '是' : '否') : '' }));
+          }, { '是否立项': sche ? (sche.is_project ? '是' : '否') : '' }, { '标签': tagsText }));
         }
       }
     }
-    const ws = xlsx.utils.json_to_sheet(rows);
-    xlsx.utils.book_append_sheet(wb, ws, '需求单信息');
+    xlsx.utils.book_append_sheet(wb, xlsx.utils.json_to_sheet(rows), '需求单信息');
     const now = new Date();
     const dateStr = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`;
-    // 磁盘名唯一，避免并发导出互相覆盖；下载时仍使用用户熟悉的中文文件名
-    const displayName = `需求单信息-${dateStr}.xlsx`;
-    const fp = path.join(getUploadBaseDir(), tempFileName('export', '.xlsx'));
-    xlsx.writeFile(wb, fp);
-    res.download(fp, displayName, err => {
-      if (err) console.error(err);
-      setTimeout(() => { try { fs.unlinkSync(fp); } catch (e) {} }, 5000);
-    });
+    sendWorkbook(res, wb, `需求单信息-${dateStr}.xlsx`);
   }
 
 };

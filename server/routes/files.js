@@ -30,8 +30,9 @@ module.exports = function (app) {
         conds.push(`ro.department IN (${names.map(() => '?').join(',')})`);
         params.push(...names);
       }
-      if (date_from) { conds.push('f.uploaded_at >= ?'); params.push(date_from); }
-      if (date_to) { conds.push('f.uploaded_at <= ?'); params.push(date_to); }
+      // uploaded_at 含时分秒，先截取日期部分再比较，避免结束当天文件被整日排除
+      if (date_from) { conds.push('date(f.uploaded_at) >= ?'); params.push(date_from); }
+      if (date_to) { conds.push('date(f.uploaded_at) <= ?'); params.push(date_to); }
       if (project_name) {
         const names = config.expandNames('project', project_name);
         conds.push(`EXISTS (SELECT 1 FROM ccb_schedules cs WHERE cs.order_id=ro.id AND cs.is_project=1 AND cs.project_name IN (${names.map(() => '?').join(',')}))`);

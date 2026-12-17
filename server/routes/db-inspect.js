@@ -124,12 +124,14 @@ function buildWhere(def, query) {
     def.searchable.forEach(() => params.push(like));
   }
   if (def.dateField) {
+    // dateField 既可能是纯日期，也可能是含时分秒的时间戳；先截取日期部分再比较，
+    // 否则「结束日期 = 记录当天」时该记录会被整日排除
     if (/^\d{4}-\d{2}-\d{2}$/.test(String(query.date_from || ''))) {
-      clauses.push(`${def.dateField} >= ?`);
+      clauses.push(`date(${def.dateField}) >= ?`);
       params.push(String(query.date_from));
     }
     if (/^\d{4}-\d{2}-\d{2}$/.test(String(query.date_to || ''))) {
-      clauses.push(`${def.dateField} <= ?`);
+      clauses.push(`date(${def.dateField}) <= ?`);
       params.push(String(query.date_to));
     }
   }

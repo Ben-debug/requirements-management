@@ -46,9 +46,19 @@
       <button class="dash-period-btn" data-period="all" onclick="setDashboardPeriod('all')">全部</button>
     </div>
     <span id="dash-range" class="dash-range"></span>
+    <div class="dash-dept-wrap">
+      <button class="btn btn-sm dash-dept-btn" onclick="toggleDashDeptPanel()" title="按提出部门筛选统计范围，默认全选">提出部门：<span id="dash-dept-label">全部</span> ▾</button>
+      <div id="dash-dept-panel" class="dash-dept-panel" style="display:none">
+        <div class="dash-dept-head">
+          <label class="dash-dept-all"><input type="checkbox" id="dash-dept-all" checked onchange="toggleAllDashDepts(this.checked)"> 全选</label>
+          <button class="btn btn-sm" onclick="closeDashDeptPanel()">完成</button>
+        </div>
+        <div id="dash-dept-list" class="dash-dept-list"></div>
+      </div>
+    </div>
     <button class="btn btn-sm dash-custom-btn" data-period="custom" onclick="openCustomRangeModal()" title="按起止日期自定义统计范围">自定义</button>
     <button class="btn btn-sm btn-export" onclick="exportDashboard()" title="导出当前周期全部图表数据">📥 导出概览</button>
-    <span class="dash-note">点击图表可下钻查看明细。口径：按需求单提出日期统计受理；已排期指本期受理单中已有排期记录的需求单（含部分排期）；需规文档按版本统计，不受周期过滤。</span>
+    <span class="dash-note">点击图表可下钻查看明细。口径：按需求单提出日期统计受理；已排期指本期受理单中已有排期记录的需求单（含部分排期）；提出部门筛选作用于需求单及流转文件，会议与需规文档不受影响；需规文档按版本统计，不受周期过滤。</span>
   </div>
 
   <div id="dash-kpis" class="kpi-grid">

@@ -84,9 +84,45 @@ const ORDER_DATE = `COALESCE(
   date(substr(created_at,1,10))
 )`;
 
-const ORDER_CTE = `WITH ord AS (
-  SELECT id, order_number, name, department, status, ${ORDER_DATE} AS d FROM requirement_orders
-)`;
+/** 需求单 CTE：可选按提出部门筛选，空串归一为「未填写」，所有需求单口径共用 */
+function orderCte(deptNames) {
+  const where = deptNames && deptNames.length
+    ? ` WHERE COALESCE(NULLIF(department,''),'未填写') IN (${deptNames.map(() => '?').join(',')})`
+    : '';
+  return `WITH ord AS (
+    SELECT id, order_number, name, department, status, ${ORDER_DATE} AS d FROM requirement_orders${where}
+  )`;
+}
+
+/** 解析多选提出部门：兼容逗号分隔与重复参数；空表示全部；沿用部门历史别名 */
+function resolveDepartments(query) {
+  const raw = query.departments !== undefined ? query.departments : query.department;
+  const parts = Array.isArray(raw) ? raw : String(raw || '').split(',');
+  const names = [];
+  parts.forEach(part => String(part == null ? '' : part).split(/[,，]/).forEach(n => {
+    const s = String(n).trim();
+    if (s && names.indexOf(s) === -1) names.push(s);
+  }));
+  if (!names.length) return [];
+  const expanded = [];
+  names.forEach(n => config.expandNames('department', n).forEach(x => {
+    if (x && expanded.indexOf(x) === -1) expanded.push(x);
+  }));
+  return expanded.length ? expanded : names;
+}
+
+/** 可选部门清单：配置项 + 数据中实际值 + （存在空部门时）「未填写」 */
+function collectDepartments(db) {
+  const used = db.prepare("SELECT DISTINCT department FROM requirement_orders WHERE department IS NOT NULL AND department<>'' ORDER BY department")
+    .all().map(r => r.department);
+  const out = [];
+  config.getCategory('department').concat(used).forEach(n => {
+    if (n && out.indexOf(n) === -1) out.push(n);
+  });
+  const hasEmpty = db.prepare("SELECT 1 FROM requirement_orders WHERE department IS NULL OR department='' LIMIT 1").get();
+  if (hasEmpty && out.indexOf('未填写') === -1) out.push('未填写');
+  return out;
+}
 
 /** 周期解析：返回 {period, year, month, start, end, clause, params}；clause 直接拼在 WHERE 后 */
 function resolvePeriod(query) {
@@ -132,29 +168,39 @@ function resolvePeriod(query) {
 
 /** 概览聚合：overview 与 export 共用，保证两个入口口径完全一致 */
 function buildOverviewData(p, db) {
-  const par = p.params;
+  const cte = orderCte(p.deptParams || []);
+  // CTE 中的部门占位符排在周期条件之前，参数顺序必须一致
+  const par = [...(p.deptParams || []), ...p.params];
   const one = (sql, params = []) => db.prepare(sql).get(...params) || {};
   const many = (sql, params = []) => db.prepare(sql).all(...params);
 
   // ---- KPI 主指标 ----
-  const accepted = one(`${ORDER_CTE} SELECT COUNT(*) c FROM ord WHERE 1=1 ${p.clause}`, par).c || 0;
-  const scheduled = one(`${ORDER_CTE} SELECT COUNT(DISTINCT o.id) c FROM ord o
+  const accepted = one(`${cte} SELECT COUNT(*) c FROM ord WHERE 1=1 ${p.clause}`, par).c || 0;
+  const scheduled = one(`${cte} SELECT COUNT(DISTINCT o.id) c FROM ord o
     WHERE 1=1 ${p.clause} AND EXISTS (SELECT 1 FROM ccb_schedules cs WHERE cs.order_id=o.id)`, par).c || 0;
-  const points = one(`${ORDER_CTE} SELECT
+  const points = one(`${cte} SELECT
       COUNT(*) total,
       SUM(CASE WHEN EXISTS (SELECT 1 FROM ccb_schedules cs WHERE cs.point_id=rp.id) THEN 1 ELSE 0 END) scheduled
     FROM requirement_points rp JOIN ord o ON o.id=rp.order_id WHERE 1=1 ${p.clause}`, par);
-  const projects = one(`${ORDER_CTE} SELECT COUNT(DISTINCT cs.order_id) c
+  const projects = one(`${cte} SELECT COUNT(DISTINCT cs.order_id) c
     FROM ccb_schedules cs JOIN ord o ON o.id=cs.order_id
     WHERE 1=1 ${p.clause} AND COALESCE(cs.is_project,0)=1`, par).c || 0;
+  // 会议无「提出部门」口径，仅套周期条件（不带部门占位符）
   const meetings = one(`SELECT COUNT(*) c FROM (
       SELECT date(substr(meeting_date,1,10)) d FROM ccb_meetings WHERE COALESCE(is_fallback,0)=0
-    ) m WHERE 1=1 ${p.clause}`, par).c || 0;
-  const files = one(`SELECT COUNT(*) c FROM (
-      SELECT date(substr(uploaded_at,1,10)) d FROM flow_files WHERE deleted_at IS NULL
-    ) f WHERE 1=1 ${p.clause}`, par).c || 0;
+    ) m WHERE 1=1 ${p.clause}`, p.params).c || 0;
+  // 流转文件按其所属需求单的提出部门筛选；全选时保持原有统计口径不变
+  const fileTimeClause = p.period === 'all'
+    ? ''
+    : ' AND date(substr(f.uploaded_at,1,10)) >= ? AND date(substr(f.uploaded_at,1,10)) < ?';
+  const files = (p.deptParams || []).length
+    ? one(`${cte} SELECT COUNT(*) c FROM flow_files f JOIN ord o ON f.order_id=o.id
+        WHERE f.deleted_at IS NULL${fileTimeClause}`, par).c || 0
+    : one(`SELECT COUNT(*) c FROM (
+        SELECT date(substr(uploaded_at,1,10)) d FROM flow_files WHERE deleted_at IS NULL
+      ) f WHERE 1=1 ${p.clause}`, p.params).c || 0;
   const specDocs = one('SELECT COUNT(*) c FROM spec_documents').c || 0;
-  const scheduledVersions = one(`${ORDER_CTE} SELECT COUNT(DISTINCT cs.version) c
+  const scheduledVersions = one(`${cte} SELECT COUNT(DISTINCT cs.version) c
     FROM ccb_schedules cs JOIN ord o ON o.id=cs.order_id WHERE 1=1 ${p.clause}`, par).c || 0;
   const specVersions = one("SELECT COUNT(DISTINCT NULLIF(version,'')) c FROM spec_documents").c || 0;
 
@@ -175,10 +221,10 @@ function buildOverviewData(p, db) {
 
   // ---- 部门分布 ----
   const byDepartment = {
-    accepted: many(`${ORDER_CTE} SELECT COALESCE(NULLIF(o.department,''),'未填写') name,
+    accepted: many(`${cte} SELECT COALESCE(NULLIF(o.department,''),'未填写') name,
       COUNT(*) value FROM ord o WHERE 1=1 ${p.clause}
       GROUP BY 1 ORDER BY value DESC, name`, par),
-    scheduled: many(`${ORDER_CTE} SELECT COALESCE(NULLIF(o.department,''),'未填写') name,
+    scheduled: many(`${cte} SELECT COALESCE(NULLIF(o.department,''),'未填写') name,
       COUNT(*) value FROM ord o WHERE 1=1 ${p.clause}
       AND EXISTS (SELECT 1 FROM ccb_schedules cs WHERE cs.order_id=o.id)
       GROUP BY 1 ORDER BY value DESC, name`, par)
@@ -189,7 +235,7 @@ function buildOverviewData(p, db) {
     COUNT(*) count FROM spec_documents GROUP BY 1 ORDER BY count DESC, version`);
 
   // ---- 月度趋势：受理 vs 已排期（按受理单的提出月份） ----
-  const trendRows = many(`${ORDER_CTE} SELECT strftime('%Y-%m', o.d) m, COUNT(*) accepted,
+  const trendRows = many(`${cte} SELECT strftime('%Y-%m', o.d) m, COUNT(*) accepted,
       SUM(CASE WHEN EXISTS (SELECT 1 FROM ccb_schedules cs WHERE cs.order_id=o.id) THEN 1 ELSE 0 END) scheduled
     FROM ord o WHERE 1=1 ${p.clause} GROUP BY m ORDER BY m`, par);
   const trendMap = new Map(trendRows.map(r => [r.m, r]));
@@ -216,7 +262,7 @@ function buildOverviewData(p, db) {
   }
 
   // ---- 系统 Top 8（字段可能为逗号分隔的多系统，先拆分再计数） ----
-  const systemRows = many(`${ORDER_CTE} SELECT rp.system name, COUNT(*) value
+  const systemRows = many(`${cte} SELECT rp.system name, COUNT(*) value
     FROM requirement_points rp JOIN ord o ON o.id=rp.order_id
     WHERE 1=1 ${p.clause} AND COALESCE(rp.system,'')<>'' GROUP BY 1`, par);
   const systemCounts = new Map();
@@ -233,7 +279,7 @@ function buildOverviewData(p, db) {
   }
 
   // ---- 工作流阶段分布（派生口径：已排期含部分排期，不拆出部分排期桶） ----
-  const stageRows = many(`${ORDER_CTE} SELECT ${orderStageSql('o')} stage,
+  const stageRows = many(`${cte} SELECT ${orderStageSql('o')} stage,
     COUNT(*) value FROM ord o WHERE 1=1 ${p.clause} GROUP BY stage`, par);
   const stageMap = new Map(stageRows.map(r => [r.stage, r.value]));
   const statusDistribution = STAGE_ORDER.map(code => ({
@@ -296,7 +342,8 @@ const COLUMNS = {
 
 /** 按维度构造明细 SQL；返回 {sql, params, recordType, columns} */
 function buildDrillSql(p, dimension, value, db) {
-  const par = [...p.params];
+  const cte = orderCte(p.deptParams || []);
+  const par = [...(p.deptParams || []), ...p.params];
   let where = '';
   let recordType = 'orders';
 
@@ -335,13 +382,13 @@ function buildDrillSql(p, dimension, value, db) {
 
   let sql;
   if (recordType === 'orders') {
-    sql = `${ORDER_CTE} SELECT o.id, o.order_number, o.name,
+    sql = `${cte} SELECT o.id, o.order_number, o.name,
       COALESCE(NULLIF(o.department,''),'未填写') department, o.d propose_date,
       ${orderStageSql('o')} stage
       FROM ord o WHERE 1=1 ${p.clause}${where}
       ORDER BY o.d DESC, o.order_number`;
   } else if (recordType === 'points') {
-    sql = `${ORDER_CTE} SELECT rp.id, o.id order_id, o.order_number, rp.point_number,
+    sql = `${cte} SELECT rp.id, o.id order_id, o.order_number, rp.point_number,
       COALESCE(NULLIF(rp.description,''),'-') description,
       COALESCE(NULLIF(rp.system,''),'未指定') system,
       COALESCE(NULLIF(rp.version,''),'未标注') version
@@ -392,7 +439,9 @@ module.exports = function (app) {
     const bad = guardCustomPeriod(req, res);
     if (bad) return bad;
     const p = resolvePeriod(req.query);
-    res.json({ success: true, data: buildOverviewData(p, getDatabase()) });
+    p.deptParams = resolveDepartments(req.query);
+    const db = getDatabase();
+    res.json({ success: true, data: buildOverviewData(p, db), filters: { departments: collectDepartments(db) } });
   }));
 
   // ---- 图表下钻：按维度返回底层记录（分页），export=1 时导出该维度全部明细 ----
@@ -411,6 +460,7 @@ module.exports = function (app) {
       return res.status(400).json({ success: false, message: '下钻维度值不能为空' });
     }
     const p = resolvePeriod(req.query);
+    p.deptParams = resolveDepartments(req.query);
     const db = getDatabase();
     const built = buildDrillSql(p, dimension, value, db);
     if (!built) {
@@ -452,6 +502,7 @@ module.exports = function (app) {
     if (bad) return bad;
     try {
       const p = resolvePeriod(req.query);
+      p.deptParams = resolveDepartments(req.query);
       const d = buildOverviewData(p, getDatabase());
       const kpiLabels = {
         // 显式写出分子/分母，避免「覆盖率」口径含混；版本覆盖因跨实体、可超 100% 不再导出

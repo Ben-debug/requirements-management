@@ -36,6 +36,11 @@ window.gotoDrilldownPage = gotoDrilldownPage;
 window.exportDrilldown = exportDrilldown;
 window.openCustomRangeModal = openCustomRangeModal;
 window.confirmCustomRange = confirmCustomRange;
+window.toggleDashDeptPanel = toggleDashDeptPanel;
+window.closeDashDeptPanel = closeDashDeptPanel;
+window.toggleAllDashDepts = toggleAllDashDepts;
+window.onDashDeptChange = onDashDeptChange;
+window.renderDashDeptOptions = renderDashDeptOptions;
 
 // ---- api.js ----
 window.logout = logout;

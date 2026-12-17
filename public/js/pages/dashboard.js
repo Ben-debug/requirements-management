@@ -46,7 +46,68 @@ function dashboardParams(extra) {
     params.set('start', state.dashboardRange.start);
     params.set('end', state.dashboardRange.end);
   }
+  // 全选等价于不限部门，不传参；未选则传哨兵值以得到空结果
+  const opts = state.dashboardDeptOptions || [];
+  const sel = state.dashboardDepartments || [];
+  if (opts.length && sel.length < opts.length) {
+    params.set('departments', sel.length ? sel.join(',') : '__NONE__');
+  }
   return params;
+}
+
+// ---- 提出部门多选（统计范围的一部分）----
+function toggleDashDeptPanel() {
+  const p = document.getElementById('dash-dept-panel');
+  if (!p) return;
+  const open = p.style.display !== 'none';
+  p.style.display = open ? 'none' : 'block';
+  if (!open) renderDashDeptOptions();
+}
+
+function closeDashDeptPanel() {
+  const p = document.getElementById('dash-dept-panel');
+  if (p) p.style.display = 'none';
+}
+
+function updateDashDeptLabel() {
+  const el = document.getElementById('dash-dept-label');
+  if (!el) return;
+  const opts = state.dashboardDeptOptions || [];
+  const sel = state.dashboardDepartments || [];
+  if (!opts.length || sel.length === opts.length) el.textContent = '全部';
+  else if (!sel.length) el.textContent = '未选';
+  else if (sel.length <= 2) el.textContent = sel.join('、');
+  else el.textContent = sel.length + ' 个';
+}
+
+function renderDashDeptOptions() {
+  const list = document.getElementById('dash-dept-list');
+  if (!list) return;
+  const opts = state.dashboardDeptOptions || [];
+  const sel = state.dashboardDepartments || [];
+  list.innerHTML = opts.length
+    ? opts.map(d => `<label class="dash-dept-option"><input type="checkbox" value="${dashAttr(d)}"${sel.indexOf(d) !== -1 ? ' checked' : ''} onchange="onDashDeptChange()"> <span>${esc(d)}</span></label>`).join('')
+    : '<div class="dash-dept-empty">暂无可选部门</div>';
+  const all = document.getElementById('dash-dept-all');
+  if (all) all.checked = opts.length > 0 && sel.length === opts.length;
+  updateDashDeptLabel();
+}
+
+function onDashDeptChange() {
+  const sel = [];
+  document.querySelectorAll('#dash-dept-list input[type=checkbox]:checked').forEach(cb => sel.push(cb.value));
+  state.dashboardDepartments = sel;
+  const all = document.getElementById('dash-dept-all');
+  if (all) all.checked = sel.length === (state.dashboardDeptOptions || []).length;
+  updateDashDeptLabel();
+  loadDashboard();
+}
+
+function toggleAllDashDepts(checked) {
+  document.querySelectorAll('#dash-dept-list input[type=checkbox]').forEach(cb => { cb.checked = checked; });
+  state.dashboardDepartments = checked ? (state.dashboardDeptOptions || []).slice() : [];
+  updateDashDeptLabel();
+  loadDashboard();
 }
 
 function setDashboardPeriod(period) {
@@ -182,12 +243,25 @@ async function loadDashboard() {
     const data = d.data;
     state.dashboardData = data;
 
+    // 首次加载用后端返回的可选部门初始化多选，默认全选（全选即不限部门）
+    if (!(state.dashboardDeptOptions || []).length && Array.isArray(d.filters?.departments)) {
+      state.dashboardDeptOptions = d.filters.departments.slice();
+      state.dashboardDepartments = state.dashboardDeptOptions.slice();
+      renderDashDeptOptions();
+    }
+
     renderKpis(data.kpis);
 
     const m = data.meta;
-    document.getElementById('dash-range').textContent = m.period === 'all'
+    let rangeText = m.period === 'all'
       ? '统计范围：全部数据'
       : `统计范围：${m.rangeStart} 至 ${m.rangeEnd}`;
+    const opts = state.dashboardDeptOptions || [];
+    const sel = state.dashboardDepartments || [];
+    if (opts.length && sel.length !== opts.length) {
+      rangeText += ` · 提出部门：${sel.length ? sel.join('、') : '未选'}`;
+    }
+    document.getElementById('dash-range').textContent = rangeText;
 
     const k = data.kpis;
     const hasData = k.acceptedOrders || k.specDocs || k.meetings || k.flowFiles || k.points;

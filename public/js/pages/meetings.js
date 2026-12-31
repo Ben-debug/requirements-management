@@ -44,9 +44,9 @@ async function loadMeetings(page) {
         <div class="sched-header">
           <div class="sched-title">${esc(m.meeting_name)}</div>
           <div class="action-group">
-            <button class="btn btn-sm" onclick="viewMeeting(${m.id})">排期管理</button>
-            <button class="btn btn-sm" onclick="editMeeting(${m.id})">编辑</button>
-            <button class="btn btn-sm btn-danger" onclick="deleteMeeting(${m.id})">删除</button>
+            <button class="btn btn-sm" data-action="viewMeeting" data-args='[${m.id}]'>排期管理</button>
+            <button class="btn btn-sm" data-action="editMeeting" data-args='[${m.id}]'>编辑</button>
+            <button class="btn btn-sm btn-danger" data-action="deleteMeeting" data-args='[${m.id}]'>删除</button>
           </div>
         </div>
         <div class="sched-meta">日期: ${esc(m.meeting_date)}${m.notes ? ' | ' + esc(m.notes) : ''}</div>
@@ -111,7 +111,7 @@ async function editMeeting(id) {
 }
 
 async function deleteMeeting(id) {
-  if (!confirm('确定删除？')) return;
+  if (!await confirmDialog('确定删除？')) return;
   try { await api(`/api/meetings/${id}`, { method: 'DELETE' }); showToast('已删除', 'success'); loadMeetings(); } catch (e) {}
 }
 
@@ -124,9 +124,7 @@ async function uploadMeetingFile() {
   fd.append('file', fi.files[0]);
   if (!state.editingMeetingId) state.editingMeetingId = parseInt(mid);
   try {
-    const r = await fetch(`/api/meetings/${mid}/file`, { method: 'POST', body: fd });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api(`/api/meetings/${mid}/file`, { method: 'POST', body: fd });
     showToast('上传成功', 'success');
     fi.value = '';
     refreshMeetingFileDisplay(mid);

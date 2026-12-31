@@ -65,7 +65,7 @@ async function loadLedgers(page) {
       <td>${r.completion_date ? esc(r.completion_date) : '<span style="color:#bbb">—</span>'}</td>
       <td>${cell(r.related_materials)}</td>
       <td>${cell(r.remarks)}</td>
-      <td><button class="btn btn-sm" onclick="editLedger(${r.id})">修改</button> <button class="btn btn-sm btn-danger" onclick="deleteLedger(${r.id})">删除</button></td>
+      <td><button class="btn btn-sm" data-action="editLedger" data-args='[${r.id}]'>修改</button> <button class="btn btn-sm btn-danger" data-action="deleteLedger" data-args='[${r.id}]'>删除</button></td>
     </tr>`).join('');
   } catch (e) { showToast(e.message, 'error'); }
 }
@@ -111,7 +111,7 @@ async function editLedger(id) {
 }
 
 async function deleteLedger(id) {
-  if (!confirm('确定删除该台账记录？')) return;
+  if (!await confirmDialog('确定删除该台账记录？')) return;
   try {
     await api(`/api/ledgers/${id}`, { method: 'DELETE' });
     showToast('已删除', 'success');

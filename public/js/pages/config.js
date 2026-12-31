@@ -136,15 +136,15 @@ async function loadConfig() {
       if (count) count.textContent = `${items.length}项`;
       if (!body) return;
       if (!items.length) {
-        body.innerHTML = hint + '<div class="empty-state"><div class="icon">⚙️</div><p>暂无配置</p></div><div style="margin-top:8px"><button class="btn btn-sm btn-primary" onclick="showAddConfig(\'' + cat + '\')">＋ 添加</button></div>';
+        body.innerHTML = hint + '<div class="empty-state"><div class="icon">⚙️</div><p>暂无配置</p></div><div style="margin-top:8px"><button class="btn btn-sm btn-primary" ' + actionAttrs('showAddConfig', cat) + '>＋ 添加</button></div>';
         return;
       }
       const editable = ['system_alias', 'department', 'project', 'version'].indexOf(cat) !== -1;
       body.innerHTML = hint + items.map(item =>
-        `<div class="config-item" draggable="true" data-cat="${escAttr(cat)}" data-label="${escAttr(item)}" ondragstart="configDragStart(event)" ondragover="configDragOver(event)" ondrop="configDrop(event)" ondragend="configDragEnd(event)">`
+        `<div class="config-item" draggable="true" data-cat="${escAttr(cat)}" data-label="${escAttr(item)}" data-on="dragstart dragover drop dragend" data-action="configDragStart configDragOver configDrop configDragEnd" data-args='["@event"]' role="button" tabindex="0">`
         + `<span><span class="config-drag-handle" title="按住拖拽调整顺序">⠿</span>${esc(item)}</span>`
-        + `<span style="display:flex;gap:4px">${editable ? '<button class="btn btn-sm" onclick="editConfigItemFromEvent(event)">修改</button>' : ''}<button class="btn btn-sm btn-danger" onclick="deleteConfigItemFromEvent(event)">删除</button></span></div>`
-      ).join('') + `<div style="margin-top:8px"><button class="btn btn-sm btn-primary" onclick="showAddConfig('${cat}')">＋ 添加</button></div>`;
+        + `<span style="display:flex;gap:4px">${editable ? '<button class="btn btn-sm" data-action="editConfigItemFromEvent" data-args="[&quot;@event&quot;]">修改</button>' : ''}<button class="btn btn-sm btn-danger" data-action="deleteConfigItemFromEvent" data-args='["@event"]'>删除</button></span></div>`
+      ).join('') + `<div style="margin-top:8px"><button class="btn btn-sm btn-primary" ${actionAttrs('showAddConfig', cat)}>＋ 添加</button></div>`;
     });
   } catch (e) { console.error(e); }
   loadPaths();
@@ -232,7 +232,7 @@ async function addConfigItem() {
 }
 
 async function deleteConfigItem(cat, label) {
-  if (!confirm('确定删除？')) return;
+  if (!await confirmDialog('确定删除？')) return;
   try {
     await api(`/api/config/${encodeURIComponent(cat)}/${encodeURIComponent(label)}`, { method: 'DELETE' });
     showToast('已删除', 'success');
@@ -314,8 +314,7 @@ function onDeptChange() { loadRelatedDeptCheckboxes([]); }
 // ---- 路径设置 ----
 async function loadPaths() {
   try {
-    const r = await fetch('/api/config/paths');
-    const d = await r.json();
+    const d = await apiRaw('/api/config/paths');
     if (!d.success) return;
     const p = d.data;
     document.getElementById('path-data-dir').value = p.data_dir || '';
@@ -337,20 +336,19 @@ function onPathChange() {
 }
 
 async function savePaths() {
-  const btn = document.querySelector('button[onclick="savePaths()"]');
+  const btn = document.querySelector('button[data-action="savePaths"]');
   btn.disabled = true;
   btn.textContent = '保存中...';
   try {
-    const r = await fetch('/api/config/paths', {
+    const r = await apiFetch('/api/config/paths', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+      body: {
         data_dir: document.getElementById('path-data-dir').value.trim(),
         flow_files_dir: document.getElementById('path-flow-files').value.trim(),
         meeting_files_dir: document.getElementById('path-meeting-files').value.trim(),
         service_order_dir: document.getElementById('path-service-order').value.trim(),
         spec_docs_dir: document.getElementById('path-spec-docs').value.trim()
-      })
+      }
     });
     const d = await r.json();
     if (d.success) {
@@ -376,7 +374,7 @@ async function changePassword() {
   if (!current) { showToast('请输入当前口令', 'error'); return; }
   if (password.length < 6) { showToast('新口令至少 6 位', 'error'); return; }
   if (password !== confirm) { showToast('两次输入的新口令不一致', 'error'); return; }
-  const btn = document.querySelector('button[onclick="changePassword()"]');
+  const btn = document.querySelector('button[data-action="changePassword"]');
   const orig = btn?.textContent || '修改口令';
   if (btn) { btn.disabled = true; btn.textContent = '修改中...'; }
   try {
@@ -412,8 +410,7 @@ async function browseDir(dirPath) {
   try {
     // 不传 path 时由服务端按运行平台选择默认根目录，避免客户端/服务端平台判断不一致
     const url = dirPath ? '/api/config/browse?path=' + encodeURIComponent(dirPath) : '/api/config/browse';
-    const r = await fetch(url);
-    const d = await r.json();
+    const d = await apiRaw(url);
     if (!d.success) { showToast(d.message, 'error'); return; }
     const data = d.data;
     document.getElementById('folder-picker-current').textContent = '📂 ' + data.current;
@@ -425,7 +422,7 @@ async function browseDir(dirPath) {
       drivesEl.innerHTML = drives.map(drive => {
         const active = data.current && data.current[0].toUpperCase() === drive[0].toUpperCase();
         const urlPath = drive.replace(/\\/g, '/');
-        return `<button type="button" class="btn btn-sm${active ? ' btn-primary' : ''}" onclick="browseDir('${urlPath}')" title="切换到磁盘 ${esc(drive)}">${esc(drive)}</button>`;
+        return `<button type="button" class="btn btn-sm${active ? ' btn-primary' : ''}" ${actionAttrs('browseDir', urlPath)} title="切换到磁盘 ${esc(drive)}">${esc(drive)}</button>`;
       }).join('');
     }
 
@@ -450,7 +447,7 @@ async function browseDir(dirPath) {
     let html = '';
     data.subdirs.forEach(function (dir) {
       var safePath = (data.current + '/' + dir).replace(/\\/g, '/');
-      html += '<div class="folder-picker-item" style="padding:10px 14px;cursor:pointer;border-bottom:1px solid #f0f0f0;display:flex;align-items:center;gap:8px" onclick="browseDir(\'' + safePath + '\')" onmouseover="this.style.background=\'#f5f5f5\'" onmouseout="this.style.background=\'\'">';
+      html += '<div class="folder-picker-item" style="padding:10px 14px;cursor:pointer;border-bottom:1px solid #f0f0f0;display:flex;align-items:center;gap:8px" ' + actionAttrs('browseDir', safePath) + '>';
       html += '<span style="font-size:16px">📁</span> <span style="font-size:14px">' + esc(dir) + '</span></div>';
     });
     list.innerHTML = html;
@@ -468,14 +465,13 @@ function fmtTemplateTime(iso) {
 
 async function loadTemplateStatus() {
   try {
-    const r = await fetch('/api/config/assessment-template');
-    const d = await r.json();
+    const d = await apiRaw('/api/config/assessment-template');
     const statusEl = document.getElementById('template-status');
     const countEl = document.getElementById('config-template-status');
     if (!d.success || !d.data) return;
     const t = d.data;
     const dirHtml = `<div style="margin-top:6px;font-size:12px;color:#666">📂 模板目录：<code style="background:#f5f5f5;padding:2px 6px;border-radius:4px;word-break:break-all">${esc(t.dir || '')}</code></div>`;
-    const dlBtn = document.querySelector('button[onclick="downloadAssessmentTemplate()"]');
+    const dlBtn = document.querySelector('button[data-action="downloadAssessmentTemplate"]');
     if (dlBtn) dlBtn.disabled = !t.exists;
     statusEl.style.display = 'block';
     if (t.exists) {
@@ -508,9 +504,7 @@ async function uploadTemplate() {
   const fd = new FormData();
   fd.append('file', file);
   try {
-    const r = await fetch('/api/config/assessment-template', { method: 'POST', body: fd });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api('/api/config/assessment-template', { method: 'POST', body: fd });
     showToast('模板上传成功', 'success');
     input.value = '';
     loadTemplateStatus();
@@ -518,11 +512,9 @@ async function uploadTemplate() {
 }
 
 async function deleteTemplate() {
-  if (!confirm('确定删除模板文件？')) return;
+  if (!await confirmDialog('确定删除模板文件？')) return;
   try {
-    const r = await fetch('/api/config/assessment-template', { method: 'DELETE' });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api('/api/config/assessment-template', { method: 'DELETE' });
     showToast('模板已删除', 'success');
     loadTemplateStatus();
   } catch (e) { showToast(e.message, 'error'); }
@@ -542,7 +534,7 @@ async function checkUpgradePackage() {
   const statusEl = document.getElementById('upgrade-status');
   const resultEl = document.getElementById('upgrade-check-result');
   if (!pkgPath) { showToast('请先选择升级包目录', 'error'); return; }
-  const btn = document.querySelector('button[onclick="checkUpgradePackage()"]');
+  const btn = document.querySelector('button[data-action="checkUpgradePackage"]');
   const orig = btn?.textContent || '🔍 检查升级包';
   if (btn) { btn.disabled = true; btn.textContent = '⏳ 检查中...'; }
   if (statusEl) statusEl.textContent = '检查中...';
@@ -600,9 +592,7 @@ function pollUpgradeStatus() {
   upgradePollTimer = setInterval(async () => {
     ticks++;
     try {
-      const r = await fetch('/api/upgrade/status');
-      if (!r.ok) throw new Error('status ' + r.status);
-      const d = await r.json();
+      const d = await apiRaw('/api/upgrade/status');
       if (!d.success) throw new Error(d.message || '状态读取失败');
       fails = 0;
       const s = d.data || {};
@@ -633,7 +623,7 @@ function pollUpgradeStatus() {
 async function applyUpgrade() {
   const pkgPath = String(document.getElementById('upgrade-package-path')?.value || '').trim();
   if (!pkgPath) { showToast('请先选择升级包目录', 'error'); return; }
-  if (!confirm('确定执行升级吗？\n\n1. 将先备份现有程序文件（不改动 data 数据目录）\n2. 升级完成后服务自动重启\n3. 所有在线会话将断开，需重新登录\n\n建议升级前先到「数据备份」做一次完整备份。')) return;
+  if (!await confirmDialog('确定执行升级吗？\n\n1. 将先备份现有程序文件（不改动 data 数据目录）\n2. 升级完成后服务自动重启\n3. 所有在线会话将断开，需重新登录\n\n建议升级前先到「数据备份」做一次完整备份。')) return;
   const btn = document.getElementById('upgrade-apply-btn');
   const statusEl = document.getElementById('upgrade-status');
   if (btn) { btn.disabled = true; btn.textContent = '⏳ 升级中...'; }
@@ -679,8 +669,8 @@ async function loadBackups() {
       return `<div class="config-item" style="align-items:center">
         <span>💾 ${name}<span style="font-size:12px;color:#999;margin-left:10px">${esc(time)} · ${size} · ${tag}</span></span>
         <span style="display:flex;gap:4px">
-          <button class="btn btn-sm" onclick="downloadBackup('${name}')">📥 下载</button>
-          <button class="btn btn-sm btn-danger" onclick="deleteBackup('${name}')">删除</button>
+          <button class="btn btn-sm" ${actionAttrs('downloadBackup', name)}>📥 下载</button>
+          <button class="btn btn-sm btn-danger" ${actionAttrs('deleteBackup', name)}>删除</button>
         </span></div>`;
     }).join('');
   } catch (e) {
@@ -689,7 +679,7 @@ async function loadBackups() {
 }
 
 async function createBackup() {
-  const btn = document.querySelector('button[onclick="createBackup()"]');
+  const btn = document.querySelector('button[data-action="createBackup"]');
   const statusEl = document.getElementById('backup-status');
   const include = !!(document.getElementById('backup-include-uploads') || {}).checked;
   if (btn) { btn.disabled = true; btn.textContent = '备份中...'; }
@@ -711,7 +701,7 @@ async function createBackup() {
 }
 
 async function deleteBackup(name) {
-  if (!confirm('确定删除备份 ' + name + '？删除后无法恢复。')) return;
+  if (!await confirmDialog('确定删除备份 ' + name + '？删除后无法恢复。')) return;
   try {
     await api('/api/backup/' + encodeURIComponent(name), { method: 'DELETE' });
     showToast('备份已删除', 'success');
@@ -821,11 +811,11 @@ function renderDbInspectResult(r) {
   const p = r.page, n = r.totalPages;
   pager.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;width:100%">
     <div>
-      <button class="page-btn" onclick="dbInspectQuery(1)" ${p <= 1 ? 'disabled' : ''}>«</button>
-      <button class="page-btn" onclick="dbInspectQuery(${p - 1})" ${p <= 1 ? 'disabled' : ''}>‹</button>
+      <button class="page-btn" data-action="dbInspectQuery" data-args='[1]' ${p <= 1 ? 'disabled' : ''}>«</button>
+      <button class="page-btn" data-action="dbInspectQuery" data-args='[${p - 1}]' ${p <= 1 ? 'disabled' : ''}>‹</button>
       <span class="page-info">第 ${p}/${n} 页（共 ${r.total} 条）</span>
-      <button class="page-btn" onclick="dbInspectQuery(${p + 1})" ${p >= n ? 'disabled' : ''}>›</button>
-      <button class="page-btn" onclick="dbInspectQuery(${n})" ${p >= n ? 'disabled' : ''}>»</button>
+      <button class="page-btn" data-action="dbInspectQuery" data-args='[${p + 1}]' ${p >= n ? 'disabled' : ''}>›</button>
+      <button class="page-btn" data-action="dbInspectQuery" data-args='[${n}]' ${p >= n ? 'disabled' : ''}>»</button>
     </div>
     <div style="font-size:12px;color:#999">只读查询 · 最多 200 行/页</div>
   </div>`;

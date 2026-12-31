@@ -4,7 +4,7 @@
  */
 const { getDatabase } = require('../database');
 const config = require('../config');
-const { normalizeDate, logApiError, pad2, selectByIn, sendWorkbook, normalizeTags, tagsToJson } = require('../utils');
+const { normalizeDate, logApiError, pad2, selectByIn, sendWorkbook, normalizeTags, tagsToJson, buildOrderFilterWhere } = require('../utils');
 const { wrap } = require('../middleware/error-handler');
 const { createUploadMiddleware, removeTempFile } = require('../middleware/upload');
 const xlsx = require('xlsx');
@@ -21,33 +21,8 @@ module.exports = function (app) {
   // ---- 筛选导出 ----
   app.get('/api/export/filtered', wrap((req, res) => {
       const db = getDatabase();
-      const { department, keyword, date_from, date_to, is_project, meeting_name } = req.query;
-      let sql = 'SELECT * FROM requirement_orders WHERE 1=1';
-      const params = [];
-      if (department) {
-        const names = config.expandNames('department', department);
-        sql += ` AND department IN (${names.map(() => '?').join(',')})`;
-        params.push(...names);
-      }
-      if (keyword) {
-        // 与需求单列表、全局搜索保持一致的字段范围
-        const k = `%${keyword}%`;
-        sql += ' AND (order_number LIKE ? OR name LIKE ? OR proposer LIKE ? OR department LIKE ? OR EXISTS (SELECT 1 FROM requirement_points rp WHERE rp.order_id=requirement_orders.id AND (rp.description LIKE ? OR rp.point_number LIKE ?)))';
-        params.push(k, k, k, k, k, k);
-      }
-      if (date_from) { sql += ' AND propose_date >= ?'; params.push(date_from); }
-      if (date_to) { sql += ' AND propose_date <= ?'; params.push(date_to); }
-      if (is_project === '1') {
-        sql += " AND EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id AND cs.is_project=1)";
-      } else if (is_project === '0') {
-        sql += " AND NOT EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id AND cs.is_project=1)";
-      }
-      if (meeting_name) {
-        // 兜底会议名 '-' 用精确匹配，避免 LIKE '%-' 命中所有含连字符的会议
-        const exactFallback = meeting_name === '-';
-        sql += ` AND EXISTS (SELECT 1 FROM ccb_schedules cs JOIN ccb_meetings cm ON cs.meeting_id=cm.id WHERE cs.order_id=requirement_orders.id AND cm.meeting_name ${exactFallback ? "= '-'" : 'LIKE ?'})`;
-        if (!exactFallback) params.push(`%${meeting_name}%`);
-      }
+      const { whereSql, params } = buildOrderFilterWhere(req.query);
+      let sql = 'SELECT * FROM requirement_orders WHERE 1=1' + (whereSql ? ` AND ${whereSql}` : '');
       sql += ' ORDER BY SUBSTR(order_number, 1, 1), CAST(SUBSTR(order_number, 2) AS INTEGER)';
       const orders = db.prepare(sql).all(...params);
       exportOrdersToExcel(orders, res);

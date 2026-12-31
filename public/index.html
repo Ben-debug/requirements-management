@@ -13,21 +13,21 @@
 <nav class="top-nav" data-page="dashboard">
   <div class="brand">📋 我的工作平台 <span>MY WORKSPACE</span></div>
   <div class="nav-items">
-    <div class="nav-item active" data-page="dashboard" onclick="navigate('dashboard')">📊 数据概览</div>
-    <div class="nav-item" data-page="orders" onclick="navigate('orders')">📄 需求单管理</div>
-    <div class="nav-item" data-page="meetings" onclick="navigate('meetings')">📅 排期管理</div>
-    <div class="nav-item" data-page="files" onclick="navigate('files')">📎 流转文件</div>
-    <div class="nav-item" data-page="specs" onclick="navigate('specs')">📋 需规归档</div>
-    <div class="nav-item" data-page="ledgers" onclick="navigate('ledgers')">🗂️ 工作台账</div>
-    <div class="nav-item" data-page="dbinspect" onclick="navigate('dbinspect')">🗃️ 源表查询</div>
-    <div class="nav-item" data-page="config" onclick="navigate('config')">⚙️ 参数配置</div>
+    <div class="nav-item active" data-page="dashboard" data-action="navigate" data-args='["dashboard"]' role="button" tabindex="0">📊 数据概览</div>
+    <div class="nav-item" data-page="orders" data-action="navigate" data-args='["orders"]' role="button" tabindex="0">📄 需求单管理</div>
+    <div class="nav-item" data-page="meetings" data-action="navigate" data-args='["meetings"]' role="button" tabindex="0">📅 排期管理</div>
+    <div class="nav-item" data-page="files" data-action="navigate" data-args='["files"]' role="button" tabindex="0">📎 流转文件</div>
+    <div class="nav-item" data-page="specs" data-action="navigate" data-args='["specs"]' role="button" tabindex="0">📋 需规归档</div>
+    <div class="nav-item" data-page="ledgers" data-action="navigate" data-args='["ledgers"]' role="button" tabindex="0">🗂️ 工作台账</div>
+    <div class="nav-item" data-page="dbinspect" data-action="navigate" data-args='["dbinspect"]' role="button" tabindex="0">🗃️ 源表查询</div>
+    <div class="nav-item" data-page="config" data-action="navigate" data-args='["config"]' role="button" tabindex="0">⚙️ 参数配置</div>
   </div>
   <div class="nav-tools">
     <div class="nav-search" id="nav-search-container">
       <input type="text" id="global-search" placeholder="🔍 全局搜索编号/名称/提出人/需求点..." autocomplete="off" role="combobox" aria-expanded="false" aria-controls="global-search-results" aria-autocomplete="list">
       <div id="global-search-results" class="search-dropdown" role="listbox"></div>
     </div>
-    <div class="nav-logout" onclick="logout()" title="退出登录">🚪 退出</div>
+    <div class="nav-logout" data-action="logout" title="退出登录" role="button" tabindex="0">🚪 退出</div>
   </div>
 </nav>
 
@@ -41,23 +41,23 @@
 
   <div class="dash-toolbar">
     <div class="dash-period">
-      <button class="dash-period-btn active" data-period="year" onclick="setDashboardPeriod('year')">本年度</button>
-      <button class="dash-period-btn" data-period="month" onclick="setDashboardPeriod('month')">本月</button>
-      <button class="dash-period-btn" data-period="all" onclick="setDashboardPeriod('all')">全部</button>
+      <button class="dash-period-btn active" data-period="year" data-action="setDashboardPeriod" data-args='["year"]'>本年度</button>
+      <button class="dash-period-btn" data-period="month" data-action="setDashboardPeriod" data-args='["month"]'>本月</button>
+      <button class="dash-period-btn" data-period="all" data-action="setDashboardPeriod" data-args='["all"]'>全部</button>
     </div>
     <span id="dash-range" class="dash-range"></span>
     <div class="dash-dept-wrap">
-      <button class="btn btn-sm dash-dept-btn" onclick="toggleDashDeptPanel()" title="按提出部门筛选统计范围，默认全选">提出部门：<span id="dash-dept-label">全部</span> ▾</button>
+      <button class="btn btn-sm dash-dept-btn" data-action="toggleDashDeptPanel" title="按提出部门筛选统计范围，默认全选">提出部门：<span id="dash-dept-label">全部</span> ▾</button>
       <div id="dash-dept-panel" class="dash-dept-panel" style="display:none">
         <div class="dash-dept-head">
-          <label class="dash-dept-all"><input type="checkbox" id="dash-dept-all" checked onchange="toggleAllDashDepts(this.checked)"> 全选</label>
-          <button class="btn btn-sm" onclick="closeDashDeptPanel()">完成</button>
+          <label class="dash-dept-all"><input type="checkbox" id="dash-dept-all" checked data-on="change" data-action="toggleAllDashDepts" data-args='["@checked"]'> 全选</label>
+          <button class="btn btn-sm" data-action="closeDashDeptPanel">完成</button>
         </div>
         <div id="dash-dept-list" class="dash-dept-list"></div>
       </div>
     </div>
-    <button class="btn btn-sm dash-custom-btn" data-period="custom" onclick="openCustomRangeModal()" title="按起止日期自定义统计范围">自定义</button>
-    <button class="btn btn-sm btn-export" onclick="exportDashboard()" title="导出当前周期全部图表数据">📥 导出概览</button>
+    <button class="btn btn-sm dash-custom-btn" data-period="custom" data-action="openCustomRangeModal" title="按起止日期自定义统计范围">自定义</button>
+    <button class="btn btn-sm btn-export" data-action="exportDashboard" title="导出当前周期全部图表数据">📥 导出概览</button>
     <span class="dash-note">点击图表可下钻查看明细。口径：按需求单提出日期统计受理；已排期指本期受理单中已有排期记录的需求单（含部分排期）；提出部门筛选作用于需求单及流转文件，会议与需规文档不受影响；需规文档按版本统计，不受周期过滤。</span>
   </div>
 
@@ -119,11 +119,11 @@
       <span id="filter-result-info" class="result-info"></span>
     </div>
     <div class="orders-header-right">
-      <button class="btn btn-primary" onclick="showCreateOrder()" title="创建一个新的需求单，填写编号、名称、部门、提出人等信息">📄 新建</button>
-      <button class="btn btn-success" onclick="importExcel()" title="从 Excel 文件批量导入需求单。使用前请先下载模板，按模板格式填写">📥 导入</button>
-      <button class="btn" onclick="downloadTemplate()" title="下载导入模板">📋 模板</button>
+      <button class="btn btn-primary" data-action="showCreateOrder" title="创建一个新的需求单，填写编号、名称、部门、提出人等信息">📄 新建</button>
+      <button class="btn btn-success" data-action="importExcel" title="从 Excel 文件批量导入需求单。使用前请先下载模板，按模板格式填写">📥 导入</button>
+      <button class="btn" data-action="downloadTemplate" title="下载导入模板">📋 模板</button>
       <div class="btn-group">
-        <button class="btn btn-export" onclick="exportFiltered()" title="导出需求单到 Excel。若已设置筛选条件，只导出匹配结果；否则导出全部">📤 导出</button>
+        <button class="btn btn-export" data-action="exportFiltered" title="导出需求单到 Excel。若已设置筛选条件，只导出匹配结果；否则导出全部">📤 导出</button>
       </div>
       <input type="file" id="import-file" class="hidden-input" accept=".xlsx,.xls">
     </div>
@@ -135,9 +135,16 @@
       <label class="filter-field">关键词
         <input type="text" id="filter-keyword" placeholder="编号/名称/提出人/需求点">
       </label>
-      <label class="filter-field">部门
-        <select id="filter-department"><option value="">全部部门</option></select>
-      </label>
+      <div class="filter-field"><span>部门</span>
+        <span class="ms-wrap">
+          <select id="filter-department" multiple class="ms-source" data-placeholder="全部部门"></select>
+          <button type="button" class="ms-btn" data-action="msTogglePanel" data-args='["filter-department"]' title="可多选"><span id="filter-department-label">全部部门</span> ▾</button>
+          <div id="filter-department-panel" class="ms-panel" style="display:none">
+            <div class="ms-head"><label class="ms-all"><input type="checkbox" id="filter-department-all" data-on="change" data-action="msToggleAll" data-args='["filter-department","@checked"]'> 全选</label><button type="button" class="btn btn-sm" data-action="msClosePanels">完成</button></div>
+            <div id="filter-department-list" class="ms-list"></div>
+          </div>
+        </span>
+      </div>
       <label class="filter-field">提出日期
         <span class="filter-range">
           <input type="date" id="filter-date-from"> ~ <input type="date" id="filter-date-to">
@@ -150,28 +157,48 @@
           <option value="0">否</option>
         </select>
       </label>
-      <label class="filter-field">是否排期
-        <select id="filter-is-scheduled">
-          <option value="">全部</option>
-          <option value="1">已排期</option>
-          <option value="2">部分排期</option>
-          <option value="0">未排期</option>
-        </select>
-      </label>
-      <label class="filter-field">CCB会议
-        <select id="filter-ccb-meeting"><option value="">全部会议</option></select>
-      </label>
-      <label class="filter-field">标签
-        <select id="filter-tag"><option value="">全部标签</option></select>
-      </label>
+      <div class="filter-field"><span>是否排期</span>
+        <span class="ms-wrap">
+          <select id="filter-is-scheduled" multiple class="ms-source" data-placeholder="全部">
+            <option value="1">已排期</option>
+            <option value="2">部分排期</option>
+            <option value="0">未排期</option>
+          </select>
+          <button type="button" class="ms-btn" data-action="msTogglePanel" data-args='["filter-is-scheduled"]' title="可多选"><span id="filter-is-scheduled-label">全部</span> ▾</button>
+          <div id="filter-is-scheduled-panel" class="ms-panel" style="display:none">
+            <div class="ms-head"><label class="ms-all"><input type="checkbox" id="filter-is-scheduled-all" data-on="change" data-action="msToggleAll" data-args='["filter-is-scheduled","@checked"]'> 全选</label><button type="button" class="btn btn-sm" data-action="msClosePanels">完成</button></div>
+            <div id="filter-is-scheduled-list" class="ms-list"></div>
+          </div>
+        </span>
+      </div>
+      <div class="filter-field"><span>CCB会议</span>
+        <span class="ms-wrap">
+          <select id="filter-ccb-meeting" multiple class="ms-source" data-placeholder="全部会议"></select>
+          <button type="button" class="ms-btn" data-action="msTogglePanel" data-args='["filter-ccb-meeting"]' title="可多选"><span id="filter-ccb-meeting-label">全部会议</span> ▾</button>
+          <div id="filter-ccb-meeting-panel" class="ms-panel" style="display:none">
+            <div class="ms-head"><label class="ms-all"><input type="checkbox" id="filter-ccb-meeting-all" data-on="change" data-action="msToggleAll" data-args='["filter-ccb-meeting","@checked"]'> 全选</label><button type="button" class="btn btn-sm" data-action="msClosePanels">完成</button></div>
+            <div id="filter-ccb-meeting-list" class="ms-list"></div>
+          </div>
+        </span>
+      </div>
+      <div class="filter-field"><span>标签</span>
+        <span class="ms-wrap">
+          <select id="filter-tag" multiple class="ms-source" data-placeholder="全部标签"></select>
+          <button type="button" class="ms-btn" data-action="msTogglePanel" data-args='["filter-tag"]' title="可多选"><span id="filter-tag-label">全部标签</span> ▾</button>
+          <div id="filter-tag-panel" class="ms-panel" style="display:none">
+            <div class="ms-head"><label class="ms-all"><input type="checkbox" id="filter-tag-all" data-on="change" data-action="msToggleAll" data-args='["filter-tag","@checked"]'> 全选</label><button type="button" class="btn btn-sm" data-action="msClosePanels">完成</button></div>
+            <div id="filter-tag-list" class="ms-list"></div>
+          </div>
+        </span>
+      </div>
       <span class="filter-actions">
-        <button class="btn btn-primary" onclick="applyFilters()" title="按所选条件筛选需求单">🔍 查询</button>
-        <button class="btn" onclick="resetFilters()" title="清除所有筛选条件">↻ 重置</button>
+        <button class="btn btn-primary" data-action="applyFilters" title="按所选条件筛选需求单">🔍 查询</button>
+        <button class="btn" data-action="resetFilters" title="清除所有筛选条件">↻ 重置</button>
       </span>
     </div>
     <div class="filter-row">
       <label class="filter-field">排序
-        <select id="filter-sort" onchange="onFilterChange()">
+        <select id="filter-sort" data-on="change" data-action="onFilterChange">
           <option value="created_at">创建时间</option>
           <option value="order_number" selected>编号</option>
           <option value="propose_date">提出日期</option>
@@ -180,13 +207,13 @@
         </select>
       </label>
       <label class="filter-field">顺序
-        <select id="filter-order" onchange="onFilterChange()">
+        <select id="filter-order" data-on="change" data-action="onFilterChange">
           <option value="desc">降序</option>
           <option value="asc" selected>升序</option>
         </select>
       </label>
       <label class="filter-field">分组
-        <select id="filter-group-orders" onchange="onFilterChange()">
+        <select id="filter-group-orders" data-on="change" data-action="onFilterChange">
           <option value="none" selected>不分组</option>
           <option value="department">按部门</option>
         </select>
@@ -198,9 +225,15 @@
   <div id="orders-summary"></div>
 
   <div class="table-container">
-    <table id="orders-table"><thead><tr>
-      <th>需求单编号</th><th>名称</th><th>提出部门</th><th>关联部门</th><th>提出人</th><th>提出日期</th><th>上线预期</th><th>排期一览</th><th>标签</th><th>操作</th>
-    </tr></thead><tbody><tr><td colspan="10"><div class="loading">加载中...</div></td></tr></tbody></table>
+    <table id="orders-table">
+      <colgroup>
+        <col style="width:8%"><col style="width:17%"><col style="width:8%"><col style="width:10%">
+        <col style="width:7%"><col style="width:9%"><col style="width:9%"><col style="width:9%">
+        <col style="width:8%"><col style="width:6%"><col style="width:9%">
+      </colgroup>
+      <thead><tr>
+        <th>需求单编号</th><th>名称</th><th>提出部门</th><th>关联部门</th><th>提出人</th><th>提出日期</th><th>上线预期</th><th>排期版本</th><th>排期一览</th><th>标签</th><th>操作</th>
+      </tr></thead><tbody><tr><td colspan="11"><div class="loading">加载中...</div></td></tr></tbody></table>
     <div id="orders-pagination" class="pagination"></div>
   </div>
 </div>
@@ -214,20 +247,20 @@
       <span id="meeting-result-info" class="result-info"></span>
     </div>
     <div class="orders-header-right">
-      <button class="btn btn-primary" onclick="showCreateMeeting()" title="创建一个排期会议，填写会议名称和日期，后续进行需求点排期">＋ 新建排期会议</button>
+      <button class="btn btn-primary" data-action="showCreateMeeting" title="创建一个排期会议，填写会议名称和日期，后续进行需求点排期">＋ 新建排期会议</button>
     </div>
   </div>
   <!-- Tabs -->
   <div class="tab-bar">
-    <div class="tab-item active" data-tab="meeting-mgmt" onclick="switchMeetingTab('meeting-mgmt')">📋 会议管理</div>
-    <div class="tab-item" data-tab="schedule-query" onclick="switchMeetingTab('schedule-query')">🔍 排期查询</div>
+    <div class="tab-item active" data-tab="meeting-mgmt" data-action="switchMeetingTab" data-args='["meeting-mgmt"]' role="button" tabindex="0">📋 会议管理</div>
+    <div class="tab-item" data-tab="schedule-query" data-action="switchMeetingTab" data-args='["schedule-query"]' role="button" tabindex="0">🔍 排期查询</div>
   </div>
   <!-- Tab: 会议管理 -->
   <div id="tab-meeting-mgmt" class="tab-content" style="display:block">
     <div class="filter-bar">
       <div class="filter-row">
         <label class="filter-field">会议关键词
-          <input type="text" id="mtg-keyword" placeholder="会议名称/备注" onkeydown="if(event.key==='Enter')loadMeetings(1)">
+          <input type="text" id="mtg-keyword" placeholder="会议名称/备注" data-on="keydown" data-key="Enter" data-action="loadMeetings" data-args='[1]'>
         </label>
         <label class="filter-field">会议日期
           <span class="filter-range">
@@ -236,8 +269,8 @@
         </label>
         <label style="display:inline-flex;align-items:center;gap:4px;font-size:13px;color:#666;white-space:nowrap;cursor:pointer"><input type="checkbox" id="mtg-ccb-only"> 仅显示CCB会议</label>
         <span class="filter-actions">
-          <button class="btn btn-primary" onclick="loadMeetings(1)" title="按所选条件筛选会议">🔍 查询</button>
-          <button class="btn" onclick="resetMeetingFilter()" title="清除所有筛选条件">↻ 重置</button>
+          <button class="btn btn-primary" data-action="loadMeetings" data-args='[1]' title="按所选条件筛选会议">🔍 查询</button>
+          <button class="btn" data-action="resetMeetingFilter" title="清除所有筛选条件">↻ 重置</button>
         </span>
       </div>
     </div>
@@ -261,8 +294,8 @@
           <select id="filter-system"><option value="">全部系统</option></select>
         </label>
         <span class="filter-actions">
-          <button class="btn btn-primary" onclick="applyFilter()" title="按版本、部门、会议、系统等条件筛选排期信息">🔍 查询</button>
-          <button class="btn" onclick="resetFilter()" title="清除所有筛选条件">↻ 重置</button>
+          <button class="btn btn-primary" data-action="applyFilter" title="按版本、部门、会议、系统等条件筛选排期信息">🔍 查询</button>
+          <button class="btn" data-action="resetFilter" title="清除所有筛选条件">↻ 重置</button>
         </span>
       </div>
       <div class="filter-row">
@@ -292,10 +325,10 @@
     <p>跨需求单统一管理流转文件，支持下载和筛选</p>
   </div>
   <div class="tab-bar file-type-tabs" style="margin-bottom:12px">
-    <div class="tab-item active" data-ft="" onclick="switchFileTypeTab(this)">📄 全部 <span class="tab-count">0</span></div>
+    <div class="tab-item active" data-ft="" data-action="switchFileTypeTab" data-args='["@el"]' role="button" tabindex="0">📄 全部 <span class="tab-count">0</span></div>
     <div id="file-type-tabs" style="display:flex"></div>
     <div style="flex:1"></div>
-    <button class="btn btn-sm trash-entry" onclick="showTrashModal()" title="查看已删除到回收站的文件">🗑️ 回收站 <span id="file-trash-count" class="badge-red">0</span></button>
+    <button class="btn btn-sm trash-entry" data-action="showTrashModal" title="查看已删除到回收站的文件">🗑️ 回收站 <span id="file-trash-count" class="badge-red">0</span></button>
   </div>
   <div class="filter-bar">
     <div class="filter-row">
@@ -312,13 +345,13 @@
         <span class="filter-range"><input type="date" id="file-filter-date-from"> ~ <input type="date" id="file-filter-date-to"></span>
       </label>
       <span class="filter-actions">
-        <button class="btn btn-sm btn-primary" onclick="applyFileFilter()">🔍 查询</button>
-        <button class="btn btn-sm" onclick="resetFileFilter()">↻ 重置</button>
+        <button class="btn btn-sm btn-primary" data-action="applyFileFilter">🔍 查询</button>
+        <button class="btn btn-sm" data-action="resetFileFilter">↻ 重置</button>
       </span>
     </div>
     <div class="filter-row">
       <label class="filter-field">分组
-        <select id="file-filter-group" onchange="applyFileFilter()">
+        <select id="file-filter-group" data-on="change" data-action="applyFileFilter">
           <option value="department">按提出部门</option>
           <option value="">不分组</option>
         </select>
@@ -342,8 +375,8 @@
 
   <!-- Tabs -->
   <div class="tab-bar">
-    <div class="tab-item active" data-tab="spec-tree" onclick="switchSpecTab('spec-tree')">📂 文档扫描</div>
-    <div class="tab-item" data-tab="spec-query" onclick="switchSpecTab('spec-query')">🔍 文档查询</div>
+    <div class="tab-item active" data-tab="spec-tree" data-action="switchSpecTab" data-args='["spec-tree"]' role="button" tabindex="0">📂 文档扫描</div>
+    <div class="tab-item" data-tab="spec-query" data-action="switchSpecTab" data-args='["spec-query"]' role="button" tabindex="0">🔍 文档查询</div>
   </div>
 
   <!-- Tab: 树状视图 -->
@@ -361,10 +394,10 @@
       <select id="spec-version-filter" class="control-sm control-wide">
         <option value="">全部版本</option>
       </select>
-      <button class="btn btn-primary" onclick="scanSpecDocs()">🔍 扫描目录</button>
+      <button class="btn btn-primary" data-action="scanSpecDocs">🔍 扫描目录</button>
       <span class="tree-controls" style="display:inline-flex;gap:4px;margin-left:8px;vertical-align:middle">
-        <button onclick="expandAllTree()" title="展开全部">⊞ 全部展开</button>
-        <button onclick="collapseAllTree()" title="收起全部">⊟ 全部收起</button>
+        <button data-action="expandAllTree" title="展开全部">⊞ 全部展开</button>
+        <button data-action="collapseAllTree" title="收起全部">⊟ 全部收起</button>
       </span>
       <span id="spec-result-info" class="result-info"></span>
     </div>
@@ -379,7 +412,7 @@
   <!-- Tab: 文档查询 -->
   <div id="tab-spec-query" class="tab-content" style="display:none">
     <div class="toolbar">
-      <select id="sq-group" onchange="loadSpecQuery(1)" style="padding:5px 8px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px;min-width:130px">
+      <select id="sq-group" data-on="change" data-action="loadSpecQuery" data-args='[1]' style="padding:5px 8px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px;min-width:130px">
         <option value="version" selected>按版本分组</option>
         <option value="department">按部门分组</option>
         <option value="system">按系统分组</option>
@@ -399,11 +432,16 @@
         <option value="">全部项目</option>
       </select>
       <input type="text" id="sq-keyword" placeholder="🔍 文件名关键字" class="control-sm control-wide">
-      <button class="btn btn-primary" onclick="loadSpecQuery(1)">🔍 查询</button>
+      <button class="btn btn-primary" data-action="loadSpecQuery" data-args='[1]'>🔍 查询</button>
       <span id="sq-result-info" class="result-info"></span>
     </div>
     <div class="table-container" style="margin-top:12px">
-      <table id="sq-table"><thead><tr>
+      <table id="sq-table">
+        <colgroup>
+          <col style="width:30%"><col style="width:12%"><col style="width:18%"><col style="width:14%">
+          <col style="width:12%"><col style="width:7%"><col style="width:7%">
+        </colgroup>
+        <thead><tr>
         <th>文件名</th><th>归档类别</th><th>匹配系统</th><th>关联需求单</th><th>关联部门</th><th>匹配方式</th><th>操作</th>
       </tr></thead>
       <tbody id="sq-results"><tr><td colspan="7">
@@ -418,8 +456,8 @@
 <div id="page-ledgers" class="page-content" style="display:none">
   <div class="page-header"><h2>🗂️ 工作台账</h2><p>纪检、BM 两类工作台账分开管理</p></div>
   <div class="tab-bar">
-    <div class="tab-item active" data-tab="ledger-discipline" onclick="switchLedgerTab('ledger-discipline')">纪检台账</div>
-    <div class="tab-item" data-tab="ledger-bm" onclick="switchLedgerTab('ledger-bm')">BM台账</div>
+    <div class="tab-item active" data-tab="ledger-discipline" data-action="switchLedgerTab" data-args='["ledger-discipline"]' role="button" tabindex="0">纪检台账</div>
+    <div class="tab-item" data-tab="ledger-bm" data-action="switchLedgerTab" data-args='["ledger-bm"]' role="button" tabindex="0">BM台账</div>
   </div>
   <div class="toolbar toolbar-between">
     <div style="display:flex;align-items:center;gap:12px">
@@ -427,14 +465,14 @@
       <span id="ledger-result-info" class="result-info"></span>
     </div>
     <div style="display:flex;gap:8px">
-      <button class="btn btn-primary" onclick="showCreateLedger()">＋ 新建</button>
-      <button class="btn btn-export" onclick="exportLedgerExcel()">📤 导出</button>
+      <button class="btn btn-primary" data-action="showCreateLedger">＋ 新建</button>
+      <button class="btn btn-export" data-action="exportLedgerExcel">📤 导出</button>
     </div>
   </div>
   <div class="filter-bar">
     <div class="filter-row">
       <label class="filter-field">关键词
-        <input type="text" id="ledger-keyword" placeholder="名称/部门/人员/内容" style="width:180px" onkeydown="if(event.key==='Enter')loadLedgers(1)">
+        <input type="text" id="ledger-keyword" placeholder="名称/部门/人员/内容" style="width:180px" data-on="keydown" data-key="Enter" data-action="loadLedgers" data-args='[1]'>
       </label>
       <label class="filter-field">下发部门
         <input list="ledger-departments" id="ledger-department" placeholder="全部部门" style="width:130px">
@@ -445,8 +483,8 @@
         </span>
       </label>
       <span class="filter-actions">
-        <button class="btn btn-primary" onclick="loadLedgers(1)">🔍 查询</button>
-        <button class="btn" onclick="resetLedgerFilter()">↻ 重置</button>
+        <button class="btn btn-primary" data-action="loadLedgers" data-args='[1]'>🔍 查询</button>
+        <button class="btn" data-action="resetLedgerFilter">↻ 重置</button>
       </span>
     </div>
     <div class="filter-row">
@@ -469,7 +507,12 @@
   </div>
   <datalist id="ledger-departments"></datalist>
   <div class="table-container">
-    <table id="ledgers-table"><thead><tr>
+    <table id="ledgers-table">
+      <colgroup>
+        <col style="width:8%"><col style="width:16%"><col style="width:10%"><col style="width:19%">
+        <col style="width:9%"><col style="width:8%"><col style="width:10%"><col style="width:8%"><col style="width:12%">
+      </colgroup>
+      <thead><tr>
       <th>录入日期</th><th>工作名称</th><th>下发部门</th><th>工作内容</th><th>涉及人员</th><th>完成日期</th><th>相关材料</th><th>备注</th><th>操作</th>
     </tr></thead><tbody id="ledger-tbody"><tr><td colspan="9"><div class="loading">加载中...</div></td></tr></tbody></table>
     <div id="ledgers-pagination" class="pagination"></div>
@@ -481,46 +524,46 @@
   <div class="page-header"><h2>⚙️ 参数配置</h2><p>管理各类参数的可选值，折叠式布局</p></div>
   <div id="config-file-path" style="padding:10px 16px;background:#fff7e6;border:1px solid #ffd591;border-radius:6px;margin-bottom:12px;font-size:13px;color:#666"></div>
   <div class="config-search-bar">
-    <input type="text" id="config-search" placeholder="🔍 搜索配置项或分组（如：部门、标签、备份）" oninput="filterConfigGroups()" onkeydown="if(event.key==='Escape')clearConfigSearch()">
-    <button class="btn btn-sm" onclick="clearConfigSearch()" title="清除搜索条件并恢复全部分组">↻ 清除</button>
+    <input type="text" id="config-search" placeholder="🔍 搜索配置项或分组（如：部门、标签、备份）" data-on="input" data-action="filterConfigGroups" data-on="keydown" data-key="Escape" data-action="clearConfigSearch">
+    <button class="btn btn-sm" data-action="clearConfigSearch" title="清除搜索条件并恢复全部分组">↻ 清除</button>
     <span id="config-search-status" class="result-info"></span>
   </div>
   <div class="tab-bar">
-    <div class="tab-item active" data-tab="config-business" onclick="switchConfigTab('config-business')">🏷️ 业务参数</div>
-    <div class="tab-item" data-tab="config-system" onclick="switchConfigTab('config-system')">🔧 系统配置</div>
+    <div class="tab-item active" data-tab="config-business" data-action="switchConfigTab" data-args='["config-business"]' role="button" tabindex="0">🏷️ 业务参数</div>
+    <div class="tab-item" data-tab="config-system" data-action="switchConfigTab" data-args='["config-system"]' role="button" tabindex="0">🔧 系统配置</div>
   </div>
   <div id="tab-config-business" class="tab-content" style="display:block">
     <p class="notice">💡 每项可<b>按住 ⠿ 拖拽调整顺序</b>，顺序即时保存，影响下拉选项展示和归档树的版本排序。<b>部门/项目/上线版本/标签</b>可点「修改」改名，并自行选择是否同步更新历史数据（旧名自动保留为匹配别名，版本旧目录仍可扫描）；<b>系统/文件类型不支持改名</b>，需替换请删除旧项后新增并自行核对历史数据；<b>系统别名</b>只影响后续目录扫描，可点「修改」直接编辑。</p>
     <div class="config-section" data-section="basic">
-      <div class="config-section-header" onclick="toggleConfigSection(this)">
+      <div class="config-section-header" data-action="toggleConfigSection" data-args='["@el"]' role="button" tabindex="0">
         <span class="title">📊 基础主数据</span>
         <div><span class="section-desc">部门 / 版本 / 系统 / 项目</span><span class="arrow">▼</span></div>
       </div>
       <div class="config-section-body">
         <div class="config-accordion">
           <div class="config-group">
-            <div class="config-group-header" onclick="toggleConfigGroup(this)">
+            <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
               <span class="title">🏢 提出部门</span>
               <div><span id="config-department-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
             </div>
             <div class="config-group-body" id="config-body-department"></div>
           </div>
           <div class="config-group">
-            <div class="config-group-header" onclick="toggleConfigGroup(this)">
+            <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
               <span class="title">🏷️ 上线版本</span>
               <div><span id="config-version-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
             </div>
             <div class="config-group-body" id="config-body-version"></div>
           </div>
           <div class="config-group">
-            <div class="config-group-header" onclick="toggleConfigGroup(this)">
+            <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
               <span class="title">📦 涉及改造系统</span>
               <div><span id="config-system-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
             </div>
             <div class="config-group-body" id="config-body-system"></div>
           </div>
           <div class="config-group">
-            <div class="config-group-header" onclick="toggleConfigGroup(this)">
+            <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
               <span class="title">📋 项目名称</span>
               <div><span id="config-project-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
             </div>
@@ -530,14 +573,14 @@
       </div>
     </div>
     <div class="config-section" data-section="dict">
-      <div class="config-section-header" onclick="toggleConfigSection(this)">
+      <div class="config-section-header" data-action="toggleConfigSection" data-args='["@el"]' role="button" tabindex="0">
         <span class="title">📚 业务字典</span>
         <div><span class="section-desc">标签 / 文件类型</span><span class="arrow">▼</span></div>
       </div>
       <div class="config-section-body">
         <div class="config-accordion">
           <div class="config-group">
-            <div class="config-group-header" onclick="toggleConfigGroup(this)">
+            <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
               <span class="title">🏷️ 需求单标签</span>
               <div><span id="config-tag-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
             </div>
@@ -546,7 +589,7 @@
             </div>
           </div>
           <div class="config-group">
-            <div class="config-group-header" onclick="toggleConfigGroup(this)">
+            <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
               <span class="title">📎 流转文件类型</span>
               <div><span id="config-file_type-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
             </div>
@@ -556,14 +599,14 @@
       </div>
     </div>
     <div class="config-section" data-section="rule">
-      <div class="config-section-header" onclick="toggleConfigSection(this)">
+      <div class="config-section-header" data-action="toggleConfigSection" data-args='["@el"]' role="button" tabindex="0">
         <span class="title">🧩 规则与模板</span>
         <div><span class="section-desc">系统别名 / 意向书模板</span><span class="arrow">▼</span></div>
       </div>
       <div class="config-section-body">
         <div class="config-accordion">
           <div class="config-group">
-            <div class="config-group-header" onclick="toggleConfigGroup(this)">
+            <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
               <span class="title">🔤 系统别名</span>
               <div><span id="config-system_alias-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
             </div>
@@ -572,7 +615,7 @@
             </div>
           </div>
           <div class="config-group">
-            <div class="config-group-header" onclick="toggleConfigGroup(this)">
+            <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
               <span class="title">📝 意向书评估表模板</span>
               <div><span id="config-template-status" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
             </div>
@@ -581,9 +624,9 @@
               <div id="template-status" style="padding:10px 14px;background:#f6ffed;border:1px solid #b7eb8f;border-radius:6px;margin-bottom:12px;font-size:14px;display:none"></div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                 <input type="file" id="template-upload-input" accept=".docx" style="flex:1;min-width:200px;padding:6px;border:1px solid #d9d9d9;border-radius:4px;font-size:13px">
-                <button class="btn btn-primary" onclick="uploadTemplate()" title="上传 .docx 格式的 Word 模板">📤 上传模板</button>
-                <button class="btn" onclick="downloadAssessmentTemplate()" title="下载当前已上传的模板，可修改后重新上传覆盖">📥 下载模板</button>
-                <button class="btn btn-danger" onclick="deleteTemplate()" title="删除已上传的模板">🗑️ 删除模板</button>
+                <button class="btn btn-primary" data-action="uploadTemplate" title="上传 .docx 格式的 Word 模板">📤 上传模板</button>
+                <button class="btn" data-action="downloadAssessmentTemplate" title="下载当前已上传的模板，可修改后重新上传覆盖">📥 下载模板</button>
+                <button class="btn btn-danger" data-action="deleteTemplate" title="删除已上传的模板">🗑️ 删除模板</button>
               </div>
             </div>
           </div>
@@ -593,25 +636,25 @@
   </div>
   <div id="tab-config-system" class="tab-content" style="display:none">
     <div class="config-section" data-section="settings">
-      <div class="config-section-header" onclick="toggleConfigSection(this)">
+      <div class="config-section-header" data-action="toggleConfigSection" data-args='["@el"]' role="button" tabindex="0">
         <span class="title">⚙️ 系统设置</span>
         <div><span class="section-desc">导航 / 路径 / 口令</span><span class="arrow">▼</span></div>
       </div>
       <div class="config-section-body">
         <div class="config-accordion">
     <div class="config-group">
-      <div class="config-group-header" onclick="toggleConfigGroup(this)">
+      <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
         <span class="title">🧭 导航菜单</span>
         <div><span style="font-size:12px;color:#999;margin-right:12px" id="nav-modules-status"></span><span class="arrow">▼</span></div>
       </div>
       <div class="config-group-body" id="config-body-nav">
         <p class="notice">勾选需要在顶部导航栏显示的模块，保存后立即生效，配置全局共用。<b>参数配置</b>始终保留，避免隐藏后无法从界面改回。</p>
         <div id="nav-modules-list" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px"></div>
-        <button class="btn btn-sm btn-primary" onclick="saveNavModules()" title="保存导航菜单显示设置，立即生效">💾 保存设置</button>
+        <button class="btn btn-sm btn-primary" data-action="saveNavModules" title="保存导航菜单显示设置，立即生效">💾 保存设置</button>
       </div>
     </div>
     <div class="config-group">
-      <div class="config-group-header" onclick="toggleConfigGroup(this)">
+      <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
         <span class="title">📂 存储路径设置</span>
         <div><span style="font-size:12px;color:#999;margin-right:12px" id="path-save-status"></span><span class="arrow">▼</span></div>
       </div>
@@ -620,48 +663,48 @@
 	        <div class="form-group">
 	          <label>数据存储目录</label>
 	          <div style="display:flex;gap:8px">
-	            <input type="text" id="path-data-dir" class="form-control" placeholder="data/" onchange="onPathChange()" readonly style="background:#fafafa;cursor:pointer" onclick="openFolderPicker('path-data-dir')">
-	            <button type="button" class="btn btn-sm" onclick="openFolderPicker('path-data-dir')" title="浏览并选择数据库和配置文件的存储目录">📁 选择</button>
+	            <input type="text" id="path-data-dir" class="form-control" placeholder="data/" data-on="change" data-action="onPathChange" readonly style="background:#fafafa;cursor:pointer" data-action="openFolderPicker" data-args='["path-data-dir"]'>
+	            <button type="button" class="btn btn-sm" data-action="openFolderPicker" data-args='["path-data-dir"]' title="浏览并选择数据库和配置文件的存储目录">📁 选择</button>
 	          </div>
 	          <div class="form-hint">数据库和配置文件的存储位置</div>
 	        </div>
 	        <div class="form-group">
 	          <label>需求单流转文件目录</label>
 	          <div style="display:flex;gap:8px">
-	            <input type="text" id="path-flow-files" class="form-control" placeholder="public/uploads/flow_files/" onchange="onPathChange()" readonly style="background:#fafafa;cursor:pointer" onclick="openFolderPicker('path-flow-files')">
-	            <button type="button" class="btn btn-sm" onclick="openFolderPicker('path-flow-files')" title="浏览并选择需求单流转文件的存储目录">📁 选择</button>
+	            <input type="text" id="path-flow-files" class="form-control" placeholder="public/uploads/flow_files/" data-on="change" data-action="onPathChange" readonly style="background:#fafafa;cursor:pointer" data-action="openFolderPicker" data-args='["path-flow-files"]'>
+	            <button type="button" class="btn btn-sm" data-action="openFolderPicker" data-args='["path-flow-files"]' title="浏览并选择需求单流转文件的存储目录">📁 选择</button>
 	          </div>
 	          <div class="form-hint">需求单上传的流转文件</div>
 	        </div>
 	        <div class="form-group">
 	          <label>CCB纪要文件目录</label>
 	          <div style="display:flex;gap:8px">
-	            <input type="text" id="path-meeting-files" class="form-control" placeholder="public/uploads/meeting_files/" onchange="onPathChange()" readonly style="background:#fafafa;cursor:pointer" onclick="openFolderPicker('path-meeting-files')">
-	            <button type="button" class="btn btn-sm" onclick="openFolderPicker('path-meeting-files')" title="浏览并选择CCB会议纪要文件的存储目录">📁 选择</button>
+	            <input type="text" id="path-meeting-files" class="form-control" placeholder="public/uploads/meeting_files/" data-on="change" data-action="onPathChange" readonly style="background:#fafafa;cursor:pointer" data-action="openFolderPicker" data-args='["path-meeting-files"]'>
+	            <button type="button" class="btn btn-sm" data-action="openFolderPicker" data-args='["path-meeting-files"]' title="浏览并选择CCB会议纪要文件的存储目录">📁 选择</button>
 	          </div>
 	          <div class="form-hint">CCB会议纪要文件</div>
 	        </div>
 	        <div class="form-group">
 	          <label>需求服务单目录</label>
 	          <div style="display:flex;gap:8px">
-	            <input type="text" id="path-service-order" class="form-control" placeholder="public/uploads/service_orders/" onchange="onPathChange()" readonly style="background:#fafafa;cursor:pointer" onclick="openFolderPicker('path-service-order')">
-	            <button type="button" class="btn btn-sm" onclick="openFolderPicker('path-service-order')" title="浏览并选择需求服务单文件的存储目录（自动递归扫描）">📁 选择</button>
+	            <input type="text" id="path-service-order" class="form-control" placeholder="public/uploads/service_orders/" data-on="change" data-action="onPathChange" readonly style="background:#fafafa;cursor:pointer" data-action="openFolderPicker" data-args='["path-service-order"]'>
+	            <button type="button" class="btn btn-sm" data-action="openFolderPicker" data-args='["path-service-order"]' title="浏览并选择需求服务单文件的存储目录（自动递归扫描）">📁 选择</button>
 	          </div>
 	          <div class="form-hint">需求服务单相关文件（可含子目录，系统自动递归扫描匹配）</div>
 	        </div>
 		        <div class="form-group">
 		          <label>需规文档目录</label>
 		          <div style="display:flex;gap:8px">
-		            <input type="text" id="path-spec-docs" class="form-control" placeholder="public/uploads/spec_docs/" onchange="onPathChange()" readonly style="background:#fafafa;cursor:pointer" onclick="openFolderPicker('path-spec-docs')">
-		            <button type="button" class="btn btn-sm" onclick="openFolderPicker('path-spec-docs')" title="浏览并选择需规文档目录（自动递归扫描匹配）">📁 选择</button>
+		            <input type="text" id="path-spec-docs" class="form-control" placeholder="public/uploads/spec_docs/" data-on="change" data-action="onPathChange" readonly style="background:#fafafa;cursor:pointer" data-action="openFolderPicker" data-args='["path-spec-docs"]'>
+		            <button type="button" class="btn btn-sm" data-action="openFolderPicker" data-args='["path-spec-docs"]' title="浏览并选择需规文档目录（自动递归扫描匹配）">📁 选择</button>
 		          </div>
 		          <div class="form-hint">需规文档存放目录（.docx/.doc/.pdf），系统自动递归扫描匹配</div>
 		        </div>
-		        <button class="btn btn-primary" onclick="savePaths()" title="保存路径设置。修改 data 目录需重启服务生效，文件目录修改立即生效">保存路径设置</button>
+		        <button class="btn btn-primary" data-action="savePaths" title="保存路径设置。修改 data 目录需重启服务生效，文件目录修改立即生效">保存路径设置</button>
 	      </div>
     </div>
     <div class="config-group">
-      <div class="config-group-header" onclick="toggleConfigGroup(this)">
+      <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
         <span class="title">🔐 访问口令</span>
         <div><span style="font-size:12px;color:#999;margin-right:12px">用户名 admin</span><span class="arrow">▼</span></div>
       </div>
@@ -673,7 +716,7 @@
         </div>
         <div class="form-group"><label>确认新口令</label><input type="password" id="pwd-confirm" class="form-control" placeholder="再次输入新口令" autocomplete="new-password"></div>
         <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-          <button class="btn btn-primary" onclick="changePassword()" title="修改访问口令，立即生效">修改口令</button>
+          <button class="btn btn-primary" data-action="changePassword" title="修改访问口令，立即生效">修改口令</button>
           <span id="pwd-change-status" class="result-info"></span>
         </div>
       </div>
@@ -682,14 +725,14 @@
       </div>
     </div>
     <div class="config-section" data-section="ops">
-      <div class="config-section-header" onclick="toggleConfigSection(this)">
+      <div class="config-section-header" data-action="toggleConfigSection" data-args='["@el"]' role="button" tabindex="0">
         <span class="title">🛠️ 运维工具</span>
         <div><span class="section-desc">数据备份</span><span class="arrow">▼</span></div>
       </div>
       <div class="config-section-body">
         <div class="config-accordion">
     <div class="config-group">
-      <div class="config-group-header" onclick="toggleConfigGroup(this)">
+      <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
         <span class="title">💾 数据备份</span>
         <div><span id="backup-count" style="font-size:12px;color:#999;margin-right:12px"></span><span class="arrow">▼</span></div>
       </div>
@@ -697,15 +740,15 @@
         <p class="hint-text">备份包含数据库一致性快照与 <code>config.json</code>；可勾选同时备份上传文件。备份存放在数据目录下 <code>backups\</code>，可下载保存到其它机器。改名、批量导入等操作前建议先备份。</p>
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
           <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px;cursor:pointer"><input type="checkbox" id="backup-include-uploads"> 同时备份上传文件（可能较大）</label>
-          <button class="btn btn-primary" onclick="createBackup()" title="创建一份新的数据备份">💾 立即备份</button>
-          <button class="btn btn-sm" onclick="loadBackups()">↻ 刷新列表</button>
+          <button class="btn btn-primary" data-action="createBackup" title="创建一份新的数据备份">💾 立即备份</button>
+          <button class="btn btn-sm" data-action="loadBackups">↻ 刷新列表</button>
           <span id="backup-status" class="result-info"></span>
         </div>
         <div id="backup-list"></div>
       </div>
     </div>
     <div class="config-group">
-      <div class="config-group-header" onclick="toggleConfigGroup(this)">
+      <div class="config-group-header" data-action="toggleConfigGroup" data-args='["@el"]' role="button" tabindex="0">
         <span class="title">⬆️ 应用升级</span>
         <div><span id="upgrade-status" class="result-info" style="margin-right:12px"></span><span class="arrow">▼</span></div>
       </div>
@@ -714,14 +757,14 @@
         <div class="form-group">
           <label>升级包目录</label>
           <div style="display:flex;gap:8px">
-            <input type="text" id="upgrade-package-path" class="form-control" placeholder="选择升级包解压后的目录" readonly style="background:#fafafa;cursor:pointer" onclick="openFolderPicker('upgrade-package-path')">
-            <button type="button" class="btn btn-sm" onclick="openFolderPicker('upgrade-package-path')" title="浏览并选择升级包所在目录">📁 选择</button>
+            <input type="text" id="upgrade-package-path" class="form-control" placeholder="选择升级包解压后的目录" readonly style="background:#fafafa;cursor:pointer" data-action="openFolderPicker" data-args='["upgrade-package-path"]'>
+            <button type="button" class="btn btn-sm" data-action="openFolderPicker" data-args='["upgrade-package-path"]' title="浏览并选择升级包所在目录">📁 选择</button>
           </div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <button class="btn btn-primary" onclick="checkUpgradePackage()" title="检查升级包版本与文件完整性（只读）">🔍 检查升级包</button>
-          <button class="btn btn-success" id="upgrade-apply-btn" onclick="applyUpgrade()" title="备份现有程序文件、执行升级并自动重启服务；所有在线会话将断开" disabled>🚀 立即升级并重启</button>
-          <button class="btn btn-sm" onclick="clearUpgradeCheck()">↻ 清除结果</button>
+          <button class="btn btn-primary" data-action="checkUpgradePackage" title="检查升级包版本与文件完整性（只读）">🔍 检查升级包</button>
+          <button class="btn btn-success" id="upgrade-apply-btn" data-action="applyUpgrade" title="备份现有程序文件、执行升级并自动重启服务；所有在线会话将断开" disabled>🚀 立即升级并重启</button>
+          <button class="btn btn-sm" data-action="clearUpgradeCheck">↻ 清除结果</button>
         </div>
         <div id="upgrade-check-result" style="margin-top:12px"></div>
       </div>
@@ -744,17 +787,17 @@
         <p class="hint-text">直接查看本系统 SQLite 数据库的底层数据表，用于数据核对与排障。<b>全程只读</b>：不提供 SQL 输入框，服务端按表/字段白名单查询，不会影响业务数据。</p>
         <div class="filter-bar" style="margin-bottom:12px">
           <div class="filter-row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
-            <select id="db-inspect-table" class="form-control" style="min-width:160px" onchange="onDbInspectTableChange()"></select>
-            <input type="text" id="db-inspect-keyword" class="form-control" style="min-width:180px" placeholder="关键词（编号/名称/描述等）" onkeydown="if(event.key==='Enter')dbInspectQuery(1)">
+            <select id="db-inspect-table" class="form-control" style="min-width:160px" data-on="change" data-action="onDbInspectTableChange"></select>
+            <input type="text" id="db-inspect-keyword" class="form-control" style="min-width:180px" placeholder="关键词（编号/名称/描述等）" data-on="keydown" data-key="Enter" data-action="dbInspectQuery" data-args='[1]'>
             <span id="db-inspect-date-label" style="font-size:12px;color:#999">日期范围</span>
             <input type="date" id="db-inspect-date-from" class="form-control" title="起始日期（按所选表的主日期字段）">
             <input type="date" id="db-inspect-date-to" class="form-control" title="结束日期（按所选表的主日期字段）">
-            <select id="db-inspect-page-size" class="form-control" style="width:100px" onchange="dbInspectQuery(1)">
+            <select id="db-inspect-page-size" class="form-control" style="width:100px" data-on="change" data-action="dbInspectQuery" data-args='[1]'>
               <option value="20">20 行</option><option value="50" selected>50 行</option><option value="100">100 行</option><option value="200">200 行</option>
             </select>
-            <button class="btn btn-primary btn-sm" onclick="dbInspectQuery(1)">🔍 查询</button>
-            <button class="btn btn-sm" onclick="dbInspectReset()">↻ 重置</button>
-            <button class="btn btn-export btn-sm" onclick="dbInspectExport()" title="导出当前筛选结果（最多 2000 行）">📥 导出 Excel</button>
+            <button class="btn btn-primary btn-sm" data-action="dbInspectQuery" data-args='[1]'>🔍 查询</button>
+            <button class="btn btn-sm" data-action="dbInspectReset">↻ 重置</button>
+            <button class="btn btn-export btn-sm" data-action="dbInspectExport" title="导出当前筛选结果（最多 2000 行）">📥 导出 Excel</button>
             <span id="db-inspect-status" class="result-info"></span>
           </div>
         </div>
@@ -768,11 +811,11 @@
 
 <!-- Order Modal -->
 <div id="order-modal" class="modal-overlay"><div class="modal">
-  <div class="modal-header"><h3 id="order-modal-title">新建需求单</h3><button class="modal-close" onclick="closeModal('order-modal')">×</button></div>
+  <div class="modal-header"><h3 id="order-modal-title">新建需求单</h3><button class="modal-close" data-action="closeModal" data-args='["order-modal"]'>×</button></div>
   <form id="order-form"><div class="modal-body">
     <div class="form-row"><div class="form-group"><label>编号 <span class="required">*</span></label><input type="text" id="order_number" name="order_number" class="form-control" placeholder="大写字母+数字（如 A01、G130）" required pattern="[A-Z]\d+"><div class="form-hint">大写字母开头+数字（不限位数）</div></div>
     <div class="form-group"><label>名称 <span class="required">*</span></label><input type="text" id="order_name" name="name" class="form-control" required></div></div>
-    <div class="form-row"><div class="form-group"><label>提出部门 <span class="required">*</span></label><select id="department" name="department" class="form-control" required onchange="onDeptChange()"></select></div>
+    <div class="form-row"><div class="form-group"><label>提出部门 <span class="required">*</span></label><select id="department" name="department" class="form-control" required data-on="change" data-action="onDeptChange"></select></div>
     <div class="form-group"><label>关联部门（可多选，非必填）</label><div id="related-departments" style="display:flex;flex-wrap:wrap;gap:8px;padding:8px;border:1px solid #d9d9d9;border-radius:6px;min-height:36px"></div></div></div>
     <div class="form-row"><div class="form-group"><label>提出人 <span class="required">*</span></label><input type="text" id="proposer" name="proposer" class="form-control" required></div>
     <div class="form-group"><label>提出日期 <span class="required">*</span></label><input type="date" id="propose_date" name="propose_date" class="form-control" required></div></div>
@@ -781,14 +824,14 @@
     <div class="form-group"><label>提出背景 </label><textarea id="background" name="background" class="form-control" placeholder="说明提出该需求的原因、背景和期望达到的业务目标（选填）"></textarea></div>
     <div class="form-row"><div class="form-group"><label>上线预期 <span class="required">*</span></label><input type="text" id="business_launch_date" name="business_launch_date" class="form-control" placeholder="日期或文字" required></div>
     <div class="form-group"></div></div>
-  </div><div class="modal-footer"><button type="button" class="btn" onclick="closeModal('order-modal')">取消</button><button type="submit" class="btn btn-primary">保存</button></div></form>
+  </div><div class="modal-footer"><button type="button" class="btn" data-action="closeModal" data-args='["order-modal"]'>取消</button><button type="submit" class="btn btn-primary">保存</button></div></form>
 </div></div>
 
 <!-- Detail Modal -->
 <div id="detail-modal" class="modal-overlay"><div class="modal modal-lg">
-  <div class="modal-header"><h3>需求单详情 - <span id="detail-number"></span></h3><button class="modal-close" onclick="closeModal('detail-modal')">×</button></div>
+  <div class="modal-header"><h3>需求单详情 - <span id="detail-number"></span></h3><button class="modal-close" data-action="closeModal" data-args='["detail-modal"]'>×</button></div>
   <div class="modal-body">
-    <div class="detail-section"><h4>基本信息 <button class="btn btn-sm" onclick="editOrder(document.getElementById('detail-order-id').value)" style="margin-left:12px;font-size:12px;padding:2px 10px">✏️ 编辑</button></h4>
+    <div class="detail-section"><h4>基本信息 <button class="btn btn-sm" data-action="editOrder" data-args='["@value:detail-order-id"]' style="margin-left:12px;font-size:12px;padding:2px 10px">✏️ 编辑</button></h4>
       <div class="detail-grid">
         <div class="detail-item"><div class="label">编号</div><div class="value" id="detail-number-display"></div></div>
         <div class="detail-item"><div class="label">名称</div><div class="value" id="detail-name"></div></div>
@@ -797,6 +840,7 @@
         <div class="detail-item"><div class="label">提出人</div><div class="value" id="detail-proposer"></div></div>
         <div class="detail-item"><div class="label">提出日期</div><div class="value" id="detail-propose-date"></div></div>
         <div class="detail-item"><div class="label">上线预期</div><div class="value" id="detail-launch-date"></div></div>
+        <div class="detail-item"><div class="label">排期版本</div><div class="value" id="detail-schedule-versions"></div></div>
         <div class="detail-item"><div class="label">标签</div><div class="value" id="detail-tags"></div></div>
       </div>
     </div>
@@ -805,12 +849,12 @@
     </div>
     <!-- Detail tabs -->
     <div class="detail-tab-bar">
-      <div class="detail-tab-item active" data-dtab="points" onclick="switchDetailTab('points')">📋 需求点详情</div>
-      <div class="detail-tab-item" data-dtab="files" onclick="switchDetailTab('files')">📎 流转文件</div>
+      <div class="detail-tab-item active" data-dtab="points" data-action="switchDetailTab" data-args='["points"]' role="button" tabindex="0">📋 需求点详情</div>
+      <div class="detail-tab-item" data-dtab="files" data-action="switchDetailTab" data-args='["files"]' role="button" tabindex="0">📎 流转文件</div>
     </div>
     <div id="dtab-points" class="detail-tab-content" style="display:block">
       <div style="margin-bottom:12px">
-        <button class="btn btn-primary" onclick="showAddPoint()" title="为当前需求单添加一个需求点。如需拆分子单，填写子单批次号">＋ 添加</button>
+        <button class="btn btn-primary" data-action="showAddPoint" title="为当前需求单添加一个需求点。如需拆分子单，填写子单批次号">＋ 添加</button>
       </div>
       <div id="detail-points" class="points-list"></div>
     </div>
@@ -820,11 +864,12 @@
         <div class="form-group"><select id="file-batch" class="form-control" style="min-width:120px"><option value="">所属子单（选填）</option></select></div>
         <div class="form-group"><input type="file" id="file-upload" class="form-control"></div>
         <div class="form-group" style="display:flex;align-items:flex-end;gap:8px">
-          <button class="btn btn-primary" onclick="uploadFile()" title="上传需求单流转文件。文件名将以【文件类型】开头自动规范命名">上传</button>
-          <button class="btn btn-success" onclick="generateAssessmentForOrder(document.getElementById('detail-order-id').value, this)" title="为该需求单生成意向书及评估表，已生成的自动跳过">📝 生成意向书评估表</button>
-          <button class="btn" onclick="refreshOrderFiles()" title="扫描目录并同步最新文件记录，自动清理已失效的记录">🔄 刷新关联</button>
+          <button class="btn btn-primary" data-action="uploadFile" title="上传需求单流转文件。文件名将以【文件类型】开头自动规范命名">上传</button>
+          <button class="btn btn-success" data-action="generateAssessmentForOrder" data-args='["@value:detail-order-id","@el"]' title="为该需求单生成意向书及评估表，已生成的自动跳过">📝 生成意向书评估表</button>
+          <button class="btn" data-action="refreshOrderFiles" title="扫描目录并同步最新文件记录，自动清理已失效的记录">🔄 刷新关联</button>
         </div>
       </div>
+      <div class="form-hint" style="margin-bottom:10px;line-height:1.6">关联规则：按需求单编号自动匹配服务单目录内文件，及流转文件目录内【需求意向书及评估表】/【项目需求书】PDF 与系统生成的意向书评估表 docx；「刷新关联」同步新增并清理失效记录。</div>
       <div id="detail-files" class="file-list"></div>
     </div>
     <input type="hidden" id="detail-order-id">
@@ -836,7 +881,7 @@
   <div class="modal-header">
     <h3 id="drilldown-title">明细</h3>
     <div style="display:flex;align-items:center;gap:8px">
-      <button class="modal-close" onclick="closeModal('drilldown-modal')">×</button>
+      <button class="modal-close" data-action="closeModal" data-args='["drilldown-modal"]'>×</button>
     </div>
   </div>
   <div class="modal-body">
@@ -845,8 +890,8 @@
     <div id="drilldown-pagination" class="pagination drilldown-pagination"></div>
   </div>
   <div class="modal-footer">
-    <button class="btn" onclick="closeModal('drilldown-modal')">关闭</button>
-    <button class="btn btn-export" onclick="exportDrilldown()">📥 导出当前明细</button>
+    <button class="btn" data-action="closeModal" data-args='["drilldown-modal"]'>关闭</button>
+    <button class="btn btn-export" data-action="exportDrilldown">📥 导出当前明细</button>
   </div>
 </div></div>
 
@@ -854,7 +899,7 @@
 <div id="custom-range-modal" class="modal-overlay"><div class="modal">
   <div class="modal-header">
     <h3>自定义统计范围</h3>
-    <button class="modal-close" onclick="closeModal('custom-range-modal')">×</button>
+    <button class="modal-close" data-action="closeModal" data-args='["custom-range-modal"]'>×</button>
   </div>
   <div class="modal-body">
     <p class="hint-text">按需求单提出日期统计，起止日期均计入。跨度最多 120 个月。</p>
@@ -865,8 +910,8 @@
     <p id="dash-range-error" style="color:#ff4d4f;font-size:12px;margin:10px 0 0"></p>
   </div>
   <div class="modal-footer">
-    <button class="btn" onclick="closeModal('custom-range-modal')">取消</button>
-    <button class="btn btn-primary" onclick="confirmCustomRange()">应用范围</button>
+    <button class="btn" data-action="closeModal" data-args='["custom-range-modal"]'>取消</button>
+    <button class="btn btn-primary" data-action="confirmCustomRange">应用范围</button>
   </div>
 </div></div>
 
@@ -874,8 +919,8 @@
 <div id="point-modal" class="modal-overlay"><div class="modal modal-point">
   <div class="modal-header"><h3 id="point-modal-title">添加需求点</h3>
     <div style="display:flex;align-items:center;gap:8px">
-      <button type="button" class="btn btn-sm" id="point-expand-btn" onclick="togglePointEditorExpand()" title="放大编辑区，便于编辑长文本">⤢ 放大编辑</button>
-      <button class="modal-close" onclick="closeModal('point-modal')">×</button>
+      <button type="button" class="btn btn-sm" id="point-expand-btn" data-action="togglePointEditorExpand" title="放大编辑区，便于编辑长文本">⤢ 放大编辑</button>
+      <button class="modal-close" data-action="closeModal" data-args='["point-modal"]'>×</button>
     </div>
   </div>
   <form id="point-form"><div class="modal-body">
@@ -890,49 +935,49 @@
     </div>
     <div class="form-group point-desc-group"><label>描述 <span class="required">*</span><span id="point-desc-count" class="point-desc-count">0 字 · 1 行</span></label><textarea id="point-description" name="description" class="form-control" required placeholder="可分行填写多条要求；内容较长时点击右上角「放大编辑」"></textarea></div>
   </div>
-  <div class="modal-footer"><button type="button" class="btn" onclick="closeModal('point-modal')">取消</button><button type="submit" class="btn btn-primary">保存</button></div></form>
+  <div class="modal-footer"><button type="button" class="btn" data-action="closeModal" data-args='["point-modal"]'>取消</button><button type="submit" class="btn btn-primary">保存</button></div></form>
 </div></div>
 
 <!-- Quick Schedule Modal -->
 <div id="quick-schedule-modal" class="modal-overlay"><div class="modal" style="max-width:520px">
-  <div class="modal-header"><h3>排期设置</h3><button class="modal-close" onclick="closeModal('quick-schedule-modal')">×</button></div>
+  <div class="modal-header"><h3>排期设置</h3><button class="modal-close" data-action="closeModal" data-args='["quick-schedule-modal"]'>×</button></div>
   <div class="modal-body">
     <div class="form-group"><label>CCB会议 <span class="required">*</span></label><select id="detail-schedule-meeting" class="form-control"></select></div>
     <div class="form-group"><label>涉及系统（可多选） <span class="required">*</span></label><div id="detail-schedule-systems" style="display:flex;flex-wrap:wrap;gap:4px;padding:8px;border:1px solid #d9d9d9;border-radius:6px;min-height:40px"></div></div>
     <div class="form-group"><label>上线版本 <span class="required">*</span></label>
       <div style="display:flex;gap:8px;align-items:center">
         <select id="detail-schedule-version" class="form-control"></select>
-        <button type="button" class="btn btn-sm" onclick="createVersionFor('detail-schedule-version')" title="创建一个新版本并加入下拉框；重复或相近版本会给出提示">＋ 新建版本</button>
+        <button type="button" class="btn btn-sm" data-action="createVersionFor" data-args='["detail-schedule-version"]' title="创建一个新版本并加入下拉框；重复或相近版本会给出提示">＋ 新建版本</button>
       </div>
     </div>
-    <div class="form-group"><label><input type="checkbox" id="detail-schedule-is-project" onchange="toggleProjectRow('detail-schedule-is-project','detail-project-row')"> 已立项</label></div>
+    <div class="form-group"><label><input type="checkbox" id="detail-schedule-is-project" data-on="change" data-action="toggleProjectRow" data-args='["detail-schedule-is-project","detail-project-row"]'> 已立项</label></div>
     <div class="form-group" id="detail-project-row" style="display:none">
       <label>项目名称</label>
       <div style="display:flex;gap:8px;align-items:center">
         <select id="detail-schedule-project" class="form-control"></select>
-        <button type="button" class="btn btn-sm" onclick="createProjectFor('detail-schedule-project')" title="创建一个新项目并加入下拉框">＋ 新建项目</button>
+        <button type="button" class="btn btn-sm" data-action="createProjectFor" data-args='["detail-schedule-project"]' title="创建一个新项目并加入下拉框">＋ 新建项目</button>
       </div>
     </div>
     <input type="hidden" id="schedule-point-id"><input type="hidden" id="schedule-order-id">
   </div>
-  <div class="modal-footer"><button type="button" class="btn" onclick="closeModal('quick-schedule-modal')">取消</button><button type="button" class="btn btn-primary" onclick="confirmQuickSchedule()">确认排期</button></div>
+  <div class="modal-footer"><button type="button" class="btn" data-action="closeModal" data-args='["quick-schedule-modal"]'>取消</button><button type="button" class="btn btn-primary" data-action="confirmQuickSchedule">确认排期</button></div>
 </div></div>
 
 <!-- Meeting Modal -->
 <div id="meeting-modal" class="modal-overlay"><div class="modal">
-  <div class="modal-header"><h3 id="meeting-modal-title">新建CCB会议</h3><button class="modal-close" onclick="closeModal('meeting-modal')">×</button></div>
+  <div class="modal-header"><h3 id="meeting-modal-title">新建CCB会议</h3><button class="modal-close" data-action="closeModal" data-args='["meeting-modal"]'>×</button></div>
   <form id="meeting-form"><div class="modal-body">
     <div class="form-row"><div class="form-group"><label>会议名称 <span class="required">*</span></label><input type="text" id="meeting_name" name="meeting_name" class="form-control" required></div>
     <div class="form-group"><label>日期 <span class="required">*</span></label><input type="date" id="meeting_date" name="meeting_date" class="form-control" required></div></div>
     <div class="form-group"><label>备注</label><textarea id="meeting_notes" name="notes" class="form-control"></textarea></div>
-    <div class="form-group"><label>纪要文件</label><div id="meeting-current-file" style="display:none;margin-bottom:8px;padding:8px 12px;background:#f6ffed;border:1px solid #b7eb8f;border-radius:6px;font-size:13px"></div><div class="form-row"><input type="file" id="meeting-file-upload" class="form-control"><button type="button" class="btn btn-primary" onclick="uploadMeetingFile()" title="上传CCB会议纪要文件。文件名将以【会议纪要】开头自动规范命名">上传</button></div></div>
+    <div class="form-group"><label>纪要文件</label><div id="meeting-current-file" style="display:none;margin-bottom:8px;padding:8px 12px;background:#f6ffed;border:1px solid #b7eb8f;border-radius:6px;font-size:13px"></div><div class="form-row"><input type="file" id="meeting-file-upload" class="form-control"><button type="button" class="btn btn-primary" data-action="uploadMeetingFile" title="上传CCB会议纪要文件。文件名将以【会议纪要】开头自动规范命名">上传</button></div></div>
     <input type="hidden" id="meeting-id" value="">
-  </div><div class="modal-footer"><button type="button" class="btn" onclick="closeModal('meeting-modal')">取消</button><button type="submit" class="btn btn-primary">保存</button></div></form>
+  </div><div class="modal-footer"><button type="button" class="btn" data-action="closeModal" data-args='["meeting-modal"]'>取消</button><button type="submit" class="btn btn-primary">保存</button></div></form>
 </div></div>
 
 <!-- Schedule Modal -->
 <div id="schedule-modal" class="modal-overlay"><div class="modal modal-lg">
-  <div class="modal-header"><h3>排期管理 - <span id="schedule-meeting-name"></span></h3><button class="modal-close" onclick="closeModal('schedule-modal')">×</button></div>
+  <div class="modal-header"><h3>排期管理 - <span id="schedule-meeting-name"></span></h3><button class="modal-close" data-action="closeModal" data-args='["schedule-modal"]'>×</button></div>
   <div class="modal-body">
     <div class="detail-section"><h4>会议信息</h4>
       <div class="detail-grid">
@@ -944,8 +989,8 @@
     </div>
     <div class="detail-section"><h4>已排期列表</h4>
       <div style="margin-bottom:10px">
-        <button class="btn btn-success btn-sm" onclick="batchGenerateAssessments()" title="为该会议中已排期的每个需求单生成意向书及评估表，已存在的自动跳过">📝 批量生成意向书评估表</button>
-        <button class="btn btn-primary btn-sm" onclick="openUnscheduledModal()" title="按需打开待排期需求点列表，按部门分 tab 分页加载">➕ 批量排期（仅待排期）</button>
+        <button class="btn btn-success btn-sm" data-action="batchGenerateAssessments" title="为该会议中已排期的每个需求单生成意向书及评估表，已存在的自动跳过">📝 批量生成意向书评估表</button>
+        <button class="btn btn-primary btn-sm" data-action="openUnscheduledModal" title="按需打开待排期需求点列表，按部门分 tab 分页加载">➕ 批量排期（仅待排期）</button>
       </div>
       <div id="schedule-list"></div></div>
     <input type="hidden" id="schedule-meeting-id">
@@ -954,43 +999,43 @@
 
 <!-- 待排期需求点（三级弹窗，按需加载；ID 与订单详情的 batch-schedule-modal 区分） -->
 <div id="unscheduled-points-modal" class="modal-overlay"><div class="modal modal-lg">
-  <div class="modal-header"><h3>待排期需求点 — <span id="unscheduled-meeting-name"></span></h3><button class="modal-close" onclick="closeModal('unscheduled-points-modal')">×</button></div>
+  <div class="modal-header"><h3>待排期需求点 — <span id="unscheduled-meeting-name"></span></h3><button class="modal-close" data-action="closeModal" data-args='["unscheduled-points-modal"]'>×</button></div>
   <div class="modal-body">
     <div id="unscheduled-dept-tabs" class="tab-bar batch-dept-tabs"></div>
     <div id="unscheduled-points-list" style="border:1px solid #d9d9d9;border-radius:6px;padding:8px;overflow-x:auto"><div class="loading">加载中...</div></div>
     <div id="unscheduled-pagination" class="pagination"></div>
   </div>
-  <div class="modal-footer"><button type="button" class="btn" onclick="closeModal('unscheduled-points-modal')">取消</button><button type="button" class="btn btn-primary" onclick="saveBatchSchedules()">💾 批量保存排期</button></div>
+  <div class="modal-footer"><button type="button" class="btn" data-action="closeModal" data-args='["unscheduled-points-modal"]'>取消</button><button type="button" class="btn btn-primary" data-action="saveBatchSchedules">💾 批量保存排期</button></div>
 </div></div>
 
 <!-- Edit Schedule Modal -->
 <div id="edit-schedule-modal" class="modal-overlay"><div class="modal" style="max-width:520px">
-  <div class="modal-header"><h3>修改排期</h3><button class="modal-close" onclick="closeModal('edit-schedule-modal')">×</button></div>
+  <div class="modal-header"><h3>修改排期</h3><button class="modal-close" data-action="closeModal" data-args='["edit-schedule-modal"]'>×</button></div>
   <div class="modal-body">
     <div class="form-group"><label>CCB会议</label><select id="edit-schedule-meeting" class="form-control"></select></div>
     <div class="form-group"><label>涉及系统（可多选） <span class="required">*</span></label><div id="edit-schedule-systems" style="display:flex;flex-wrap:wrap;gap:4px;padding:8px;border:1px solid #d9d9d9;border-radius:6px;min-height:40px"></div></div>
     <div class="form-group"><label>上线版本 <span class="required">*</span></label>
       <div style="display:flex;gap:8px;align-items:center">
         <select id="edit-schedule-version" class="form-control"></select>
-        <button type="button" class="btn btn-sm" onclick="createVersionFor('edit-schedule-version')" title="创建一个新版本并加入下拉框；重复或相近版本会给出提示">＋ 新建版本</button>
+        <button type="button" class="btn btn-sm" data-action="createVersionFor" data-args='["edit-schedule-version"]' title="创建一个新版本并加入下拉框；重复或相近版本会给出提示">＋ 新建版本</button>
       </div>
     </div>
-    <div class="form-group"><label><input type="checkbox" id="edit-schedule-is-project" onchange="toggleProjectRow('edit-schedule-is-project','edit-project-row')"> 已立项</label></div>
+    <div class="form-group"><label><input type="checkbox" id="edit-schedule-is-project" data-on="change" data-action="toggleProjectRow" data-args='["edit-schedule-is-project","edit-project-row"]'> 已立项</label></div>
     <div class="form-group" id="edit-project-row" style="display:none">
       <label>项目名称</label>
       <div style="display:flex;gap:8px;align-items:center">
         <select id="edit-schedule-project" class="form-control"></select>
-        <button type="button" class="btn btn-sm" onclick="createProjectFor('edit-schedule-project')" title="创建一个新项目并加入下拉框">＋ 新建项目</button>
+        <button type="button" class="btn btn-sm" data-action="createProjectFor" data-args='["edit-schedule-project"]' title="创建一个新项目并加入下拉框">＋ 新建项目</button>
       </div>
     </div>
     <input type="hidden" id="edit-schedule-id">
   </div>
-  <div class="modal-footer"><button type="button" class="btn" onclick="closeModal('edit-schedule-modal')">取消</button><button type="button" class="btn btn-primary" onclick="confirmEditSchedule()">确认修改</button></div>
+  <div class="modal-footer"><button type="button" class="btn" data-action="closeModal" data-args='["edit-schedule-modal"]'>取消</button><button type="button" class="btn btn-primary" data-action="confirmEditSchedule">确认修改</button></div>
 </div></div>
 
 <!-- Batch Schedule Modal -->
 <div id="batch-schedule-modal" class="modal-overlay"><div class="modal" style="max-width:640px">
-  <div class="modal-header"><h3>整批排期</h3><button class="modal-close" onclick="closeModal('batch-schedule-modal')">×</button></div>
+  <div class="modal-header"><h3>整批排期</h3><button class="modal-close" data-action="closeModal" data-args='["batch-schedule-modal"]'>×</button></div>
   <div class="modal-body">
     <p id="batch-schedule-count" style="font-size:13px;color:#666;margin-bottom:12px"></p>
     <div class="form-group"><label>CCB会议 <span class="required">*</span></label><select id="batch-schedule-meeting" class="form-control"></select></div>
@@ -1001,12 +1046,12 @@
     <input type="hidden" id="batch-schedule-order-id">
     <input type="hidden" id="batch-schedule-batch">
   </div>
-  <div class="modal-footer"><button type="button" class="btn" onclick="closeModal('batch-schedule-modal')">取消</button><button type="button" class="btn btn-primary" onclick="confirmBatchSchedule()">确认整批排期</button></div>
+  <div class="modal-footer"><button type="button" class="btn" data-action="closeModal" data-args='["batch-schedule-modal"]'>取消</button><button type="button" class="btn btn-primary" data-action="confirmBatchSchedule">确认整批排期</button></div>
 </div></div>
 
 <!-- Config Add Modal -->
 <div id="config-modal" class="modal-overlay"><div class="modal" style="max-width:450px">
-  <div class="modal-header"><h3 id="config-modal-title">添加配置项</h3><button class="modal-close" onclick="closeModal('config-modal')">×</button></div>
+  <div class="modal-header"><h3 id="config-modal-title">添加配置项</h3><button class="modal-close" data-action="closeModal" data-args='["config-modal"]'>×</button></div>
   <div class="modal-body">
     <div class="form-group"><label id="config-label-text">名称 <span class="required">*</span></label><input type="text" id="config-item-input" class="form-control"></div>
     <input type="hidden" id="config-category-input">
@@ -1018,21 +1063,21 @@
       <div style="margin-top:8px;font-size:12px;color:#fa8c16">⚠️ 旧名会自动保留为匹配别名；同步更新前建议先备份 data 目录。</div>
     </div>
   </div>
-  <div class="modal-footer"><button type="button" class="btn" onclick="closeModal('config-modal')">取消</button><button type="button" class="btn btn-primary" onclick="addConfigItem()">保存</button></div>
+  <div class="modal-footer"><button type="button" class="btn" data-action="closeModal" data-args='["config-modal"]'>取消</button><button type="button" class="btn btn-primary" data-action="addConfigItem">保存</button></div>
 </div></div>
 
 <!-- Import / Export Result Modal -->
 <div id="result-modal" class="modal-overlay"><div class="modal" style="max-width:520px">
-  <div class="modal-header"><h3 id="result-modal-title">📊 结果</h3><button class="modal-close" onclick="closeModal('result-modal')">×</button></div>
+  <div class="modal-header"><h3 id="result-modal-title">📊 结果</h3><button class="modal-close" data-action="closeModal" data-args='["result-modal"]'>×</button></div>
   <div class="modal-body">
     <div id="result-modal-body"></div>
   </div>
-  <div class="modal-footer"><button type="button" class="btn btn-primary" onclick="closeModal('result-modal')">关闭</button></div>
+  <div class="modal-footer"><button type="button" class="btn btn-primary" data-action="closeModal" data-args='["result-modal"]'>关闭</button></div>
 </div></div>
 
 <!-- Folder Picker Modal -->
 <div id="folder-picker-modal" class="modal-overlay"><div class="modal" style="max-width:600px">
-  <div class="modal-header"><h3>📁 选择文件夹</h3><button class="modal-close" onclick="closeModal('folder-picker-modal')">×</button></div>
+  <div class="modal-header"><h3>📁 选择文件夹</h3><button class="modal-close" data-action="closeModal" data-args='["folder-picker-modal"]'>×</button></div>
   <div class="modal-body">
     <div id="folder-picker-drives" style="display:none;gap:6px;flex-wrap:wrap;margin-bottom:10px"></div>
     <div style="margin-bottom:12px;font-size:13px;color:#666;word-break:break-all" id="folder-picker-current"></div>
@@ -1047,7 +1092,7 @@
 
 <!-- Spec Doc Match Modal -->
 <div id="spec-match-modal" class="modal-overlay"><div class="modal" style="max-width:540px">
-  <div class="modal-header"><h3>📋 需规文档匹配</h3><button class="modal-close" onclick="closeModal('spec-match-modal')">×</button></div>
+  <div class="modal-header"><h3>📋 需规文档匹配</h3><button class="modal-close" data-action="closeModal" data-args='["spec-match-modal"]'>×</button></div>
   <div class="modal-body">
     <div class="form-group">
       <label>文档名称</label>
@@ -1071,8 +1116,8 @@
     <input type="hidden" id="spec-match-version">
   </div>
   <div class="modal-footer">
-    <button type="button" class="btn" onclick="closeModal('spec-match-modal')">取消</button>
-    <button type="button" class="btn btn-primary" onclick="confirmSpecMatch()">保存匹配</button>
+    <button type="button" class="btn" data-action="closeModal" data-args='["spec-match-modal"]'>取消</button>
+    <button type="button" class="btn btn-primary" data-action="confirmSpecMatch">保存匹配</button>
   </div>
 </div></div>
 
@@ -1081,8 +1126,8 @@
   <div class="modal-header">
     <h3>🗑️ 回收站</h3>
     <span id="trash-info" style="font-size:13px;color:#999;flex:1;margin-left:12px"></span>
-    <button class="btn btn-sm btn-danger" onclick="clearAllTrash()" title="彻底删除回收站中所有文件，不可恢复！">🧹 清空回收站</button>
-    <button class="modal-close" onclick="closeModal('trash-modal')">×</button>
+    <button class="btn btn-sm btn-danger" data-action="clearAllTrash" title="彻底删除回收站中所有文件，不可恢复！">🧹 清空回收站</button>
+    <button class="modal-close" data-action="closeModal" data-args='["trash-modal"]'>×</button>
   </div>
   <div class="modal-body">
     <div id="trash-empty-state" class="empty-state"><div class="icon">🗑️</div><p>回收站是空的</p></div>
@@ -1090,13 +1135,13 @@
     <div id="trash-pagination" class="pagination"></div>
   </div>
   <div class="modal-footer">
-    <button type="button" class="btn" onclick="closeModal('trash-modal')">关闭</button>
+    <button type="button" class="btn" data-action="closeModal" data-args='["trash-modal"]'>关闭</button>
   </div>
 </div></div>
 
 <!-- Work Ledger Modal -->
 <div id="ledger-modal" class="modal-overlay"><div class="modal">
-  <div class="modal-header"><h3 id="ledger-modal-title">新建台账</h3><button class="modal-close" onclick="closeModal('ledger-modal')">×</button></div>
+  <div class="modal-header"><h3 id="ledger-modal-title">新建台账</h3><button class="modal-close" data-action="closeModal" data-args='["ledger-modal"]'>×</button></div>
   <form id="ledger-form"><div class="modal-body">
     <div class="form-row">
       <div class="form-group"><label>录入日期 <span class="required">*</span></label><input type="date" id="ledger_entry_date" name="entry_date" class="form-control" required></div>
@@ -1112,7 +1157,14 @@
     <div class="form-group"><label>备注</label><textarea id="ledger_remarks" name="remarks" class="form-control" rows="2"></textarea></div>
     <input type="hidden" id="ledger_category" name="category">
     <input type="hidden" id="ledger-id">
-  </div><div class="modal-footer"><button type="button" class="btn" onclick="closeModal('ledger-modal')">取消</button><button type="submit" class="btn btn-primary">保存</button></div></form>
+  </div><div class="modal-footer"><button type="button" class="btn" data-action="closeModal" data-args='["ledger-modal"]'>取消</button><button type="submit" class="btn btn-primary">保存</button></div></form>
+</div></div>
+
+<!-- 统一确认弹窗 -->
+<div id="confirm-modal" class="modal-overlay"><div class="modal" style="max-width:480px">
+  <div class="modal-header"><h3 id="confirm-modal-title">确认操作</h3><button class="modal-close" data-action="closeModal" data-args='["confirm-modal"]'>×</button></div>
+  <div class="modal-body"><p id="confirm-modal-message" style="font-size:14px;line-height:1.7;color:var(--c-text);white-space:pre-wrap"></p></div>
+  <div class="modal-footer"><button type="button" class="btn" id="confirm-cancel-btn">取消</button><button type="button" class="btn btn-primary" id="confirm-ok-btn">确定</button></div>
 </div></div>
 
 <footer class="app-footer">
@@ -1125,6 +1177,8 @@
   <div class="security-notice">严禁处理涉密信息</div>
 </footer>
 <script src="/js/api.js?v=2.8.2"></script>
+<script src="/js/features/modal.js?v=2.8.2"></script>
+<script src="/js/features/actions.js?v=2.8.2"></script>
 <script src="/js/components.js?v=2.8.2"></script>
 <script src="/js/features/renderers.js?v=2.8.2"></script>
 <script src="/js/features/preferences.js?v=2.8.2"></script>

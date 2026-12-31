@@ -10,20 +10,20 @@ function getFilterParams() {
   const params = { page: state.orderPage, pageSize: pageSize > 0 ? pageSize : 10 };
   const kw = document.getElementById('filter-keyword')?.value.trim();
   if (kw) params.keyword = kw;
-  const dept = document.getElementById('filter-department')?.value;
-  if (dept) params.department = dept;
+  const dept = msGetValues('filter-department');
+  if (dept.length) params.department = dept;
   const df = document.getElementById('filter-date-from')?.value;
   if (df) params.date_from = df;
   const dt = document.getElementById('filter-date-to')?.value;
   if (dt) params.date_to = dt;
   const ip = document.getElementById('filter-is-project')?.value;
   if (ip) params.is_project = ip;
-  const isched = document.getElementById('filter-is-scheduled')?.value;
-  if (isched) params.is_scheduled = isched;
-  const meeting = document.getElementById('filter-ccb-meeting')?.value;
-  if (meeting) params.meeting_name = meeting;
-  const tag = document.getElementById('filter-tag')?.value;
-  if (tag) params.tag = tag;
+  const isched = msGetValues('filter-is-scheduled');
+  if (isched.length) params.is_scheduled = isched;
+  const meeting = msGetValues('filter-ccb-meeting');
+  if (meeting.length) params.meeting_name = meeting;
+  const tag = msGetValues('filter-tag');
+  if (tag.length) params.tag = tag;
   const sort = document.getElementById('filter-sort')?.value || resolvePreference('orders', 'sort');
   if (sort) params.sort = sort;
   const order = document.getElementById('filter-order')?.value || resolvePreference('orders', 'order');
@@ -39,12 +39,7 @@ function fillMeetingFilterOptions(names) {
 }
 
 function fillFilterOptions(id, names, placeholder) {
-  const sel = document.getElementById(id);
-  if (!sel) return;
-  const current = sel.value;
-  sel.innerHTML = `<option value="">${placeholder}</option>`;
-  names.forEach(n => { const o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); });
-  if (current && Array.from(sel.options).some(o => o.value === current)) sel.value = current;
+  msSetOptions(id, names, placeholder);
 }
 
 /** 查询汇总行：口径为全部筛选结果，不受分页与分组展示影响 */
@@ -74,15 +69,28 @@ function renderOrdersSummary(r) {
 async function loadOrders() {
   try {
     const params = getFilterParams();
-    const qs = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+    const qs = buildFilterQuery(params);
     const r = await api(`/api/orders?${qs}`);
     state.orders = r.items;
     document.getElementById('filter-result-info').textContent = r.total ? `共 ${r.total} 条` : '';
     renderOrdersSummary(r);
+    // 部门/CCB 会议/标签多选下拉：首次加载填充一次即可，避免每次翻页/筛选都重建 DOM 丢失选中项
+    if (state.departmentFilterOptions === null && Array.isArray(r.filters?.departments)) {
+      state.departmentFilterOptions = r.filters.departments;
+      msSetOptions('filter-department', state.departmentFilterOptions, '全部部门');
+    }
+    if (state.meetingFilterOptions === null && Array.isArray(r.filters?.meetings)) {
+      state.meetingFilterOptions = r.filters.meetings;
+      fillMeetingFilterOptions(state.meetingFilterOptions);
+    }
+    if (state.tagFilterOptions === null && Array.isArray(r.filters?.tags)) {
+      state.tagFilterOptions = r.filters.tags;
+      fillFilterOptions('filter-tag', state.tagFilterOptions, '全部标签');
+    }
 
     const tbody = document.querySelector('#orders-table tbody');
     if (!r.items.length) {
-      tbody.innerHTML = '<tr><td colspan="10"><div class="empty-state"><div class="icon">🔍</div><p>暂无匹配的需求单</p></div></td></tr>';
+      tbody.innerHTML = '<tr><td colspan="11"><div class="empty-state"><div class="icon">🔍</div><p>暂无匹配的需求单</p></div></td></tr>';
       renderPagination('orders-pagination', r, 'gotoOrderPage', 'pagination-page-size');
       bindOrderPageSizeSave();
       return;
@@ -93,6 +101,10 @@ async function loadOrders() {
       const schedCount = (o.schedule_summary || {}).scheduled || 0, totalPoints = (o.schedule_summary || {}).total || 0;
       const projCount = (o.schedule_summary || {}).project_count || 0;
       const projHtml = projCount ? '<span class="badge badge-orange" style="margin-left:4px">📋 立项</span>' : '';
+      const versions = (o.schedule_summary || {}).versions || [];
+      const versionsHtml = versions.length
+        ? `<div class="version-stack">${versions.map(v => `<span class="badge badge-blue">${esc(v)}</span>`).join('')}</div>`
+        : '<span style="font-size:12px;color:#999">—</span>';
       const tagsHtml = (o.tags || []).length
         ? o.tags.map(t => `<span class="badge badge-blue" style="margin-right:3px">${esc(t)}</span>`).join('')
         : '<span style="font-size:12px;color:#999">—</span>';
@@ -102,14 +114,15 @@ async function loadOrders() {
       else if (schedCount > 0) schedHtml = '<span style="font-size:12px;color:#fa8c16;font-weight:500">⏳ ' + schedCount + '/' + totalPoints + '</span>';
       else schedHtml = '<span style="font-size:12px;color:#ff4d4f;font-weight:500">⏳ 0/' + totalPoints + '</span>';
       return `<tr>
-        <td><a href="javascript:void(0)" onclick="window.viewOrder(${o.id})" style="color:#1890ff;font-weight:600;text-decoration:underline">${esc(o.order_number)}</a></td>
+        <td><a href="javascript:void(0)" data-action="viewOrder" data-args='[${o.id}]' style="color:#1890ff;font-weight:600;text-decoration:underline">${esc(o.order_number)}</a></td>
         <td>${esc(o.name)}</td><td>${esc(o.department || '-')}</td>
         <td>${rds.length ? rds.map(d => '<span class="badge badge-blue">' + esc(d.trim()) + '</span>').join(' ') : '-'}</td>
         <td>${esc(o.proposer || '-')}</td>
         <td>${esc(o.propose_date || '-')}</td><td>${esc(o.business_launch_date || '-')}</td>
+        <td>${versionsHtml}</td>
         <td style="text-align:center">${schedHtml}${projHtml}</td>
         <td>${tagsHtml}</td>
-        <td><div class="action-group"><button class="btn btn-sm" onclick="window.viewOrder(${o.id})">编辑</button><button class="btn btn-sm btn-danger" onclick="window.deleteOrder(${o.id})">删除</button></div></td>
+        <td><div class="action-group"><button class="btn btn-sm" data-action="viewOrder" data-args='[${o.id}]'>编辑</button><button class="btn btn-sm btn-danger" data-action="deleteOrder" data-args='[${o.id}]'>删除</button></div></td>
       </tr>`;
     }
 
@@ -124,7 +137,7 @@ async function loadOrders() {
       });
       let html = '';
       sortKeys.forEach(key => {
-        html += `<tr class="group-header" onclick="toggleOrderGroup(this)" data-collapsed="false"><td colspan="10" style="padding:8px 12px;font-weight:600;font-size:14px;color:#1890ff;background:#e6f7ff;cursor:pointer;user-select:none">📁 ${esc(key)}（${r.grouped[key].length}条） <span class="group-arrow" style="float:right;margin-right:8px">▼</span></td></tr>`;
+        html += `<tr class="group-header" data-action="toggleOrderGroup" data-args='["@el"]' data-collapsed="false" role="button" tabindex="0"><td colspan="11" style="padding:8px 12px;font-weight:600;font-size:14px;color:#1890ff;background:#e6f7ff;cursor:pointer;user-select:none">📁 ${esc(key)}（${r.grouped[key].length}条） <span class="group-arrow" style="float:right;margin-right:8px">▼</span></td></tr>`;
         r.grouped[key].forEach(o => { html += orderRow(o); });
       });
       tbody.innerHTML = html;
@@ -135,21 +148,6 @@ async function loadOrders() {
       bindOrderPageSizeSave();
     }
 
-    if (r.filters?.departments) {
-      const sel = document.getElementById('filter-department');
-      if (sel && sel.options.length <= 1) {
-        r.filters.departments.forEach(d => { const o = document.createElement('option'); o.value = d; o.textContent = d; sel.appendChild(o); });
-      }
-    }
-    // CCB 会议/标签下拉：首次加载填充一次即可，避免每次翻页/筛选都重建 DOM 丢失选中项
-    if (state.meetingFilterOptions === null && Array.isArray(r.filters?.meetings)) {
-      state.meetingFilterOptions = r.filters.meetings;
-      fillMeetingFilterOptions(state.meetingFilterOptions);
-    }
-    if (state.tagFilterOptions === null && Array.isArray(r.filters?.tags)) {
-      state.tagFilterOptions = r.filters.tags;
-      fillFilterOptions('filter-tag', state.tagFilterOptions, '全部标签');
-    }
   } catch (e) { console.error("loadOrders error:", e); }
 }
 
@@ -163,13 +161,13 @@ function onFilterChange() {
 }
 function resetFilters() {
   document.getElementById('filter-keyword').value = '';
-  document.getElementById('filter-department').value = '';
+  msSetValues('filter-department', []);
   document.getElementById('filter-date-from').value = '';
   document.getElementById('filter-date-to').value = '';
   document.getElementById('filter-is-project').value = '';
-  document.getElementById('filter-is-scheduled').value = '';
-  document.getElementById('filter-ccb-meeting').value = '';
-  document.getElementById('filter-tag').value = '';
+  msSetValues('filter-is-scheduled', []);
+  msSetValues('filter-ccb-meeting', []);
+  msSetValues('filter-tag', []);
   document.getElementById('filter-group-orders').value = 'none';
   document.getElementById('filter-sort').value = 'order_number';
   document.getElementById('filter-order').value = 'asc';
@@ -246,21 +244,19 @@ async function editOrder(id) {
 }
 
 async function deleteOrder(id) {
-  if (!confirm('确定删除？')) return;
+  if (!await confirmDialog('确定删除？')) return;
   try { await api(`/api/orders/${id}`, { method: 'DELETE' }); showToast('已删除', 'success'); loadOrders(); } catch (e) {}
 }
 
 // ---- 一键生成意向书及评估表（单需求单，判断逻辑与批量一致：已存在则跳过）----
 async function generateAssessmentForOrder(orderId, btn) {
   if (!orderId) { showToast('缺少需求单编号', 'error'); return; }
-  if (!confirm('确定为当前需求单生成需求意向书及评估表？已生成的将自动跳过。')) return;
+  if (!await confirmDialog('确定为当前需求单生成需求意向书及评估表？已生成的将自动跳过。')) return;
   const b = btn || (typeof event !== 'undefined' ? event?.target : null);
   const orig = b?.textContent || '📝 生成意向书评估表';
   if (b) { b.disabled = true; b.textContent = '⏳ 生成中...'; }
   try {
-    const r = await fetch(`/api/orders/${orderId}/generate-assessment`, { method: 'POST' });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api(`/api/orders/${orderId}/generate-assessment`, { method: 'POST' });
     const generated = !!d.data?.generated;
     showToast(d.message || (generated ? '生成成功' : '已存在，跳过'), generated ? 'success' : 'info');
     const detailEl = document.getElementById('detail-modal');
@@ -296,7 +292,7 @@ document.getElementById('order-form')?.addEventListener('submit', async e => {
 
   try {
     if (!state.editingOrderId) {
-      const c = await (await fetch(`/api/orders/check/${data.order_number}`)).json();
+      const c = await apiRaw(`/api/orders/check/${data.order_number}`);
       if (c.exists) { showFieldError('order_number', '该编号已被使用'); return; }
     }
     const body = JSON.stringify(data);
@@ -326,8 +322,7 @@ document.getElementById('order-form')?.addEventListener('submit', async e => {
 // ---- 需求单详情 ----
 async function viewOrder(id) {
   try {
-    const r = await fetch('/api/orders/' + id);
-    const d = await r.json();
+    const d = await apiRaw('/api/orders/' + id);
     if (!d.success) return;
     const o = d.data;
     state.currentOrder = o;
@@ -340,6 +335,13 @@ async function viewOrder(id) {
     document.getElementById('detail-background').textContent = o.background || '-';
     document.getElementById('detail-launch-date').textContent = o.business_launch_date || '-';
     document.getElementById('detail-order-id').value = o.id;
+
+    const versions = [...new Set((o.schedules || []).map(s => (s.version || '').trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }));
+    const versionsEl = document.getElementById('detail-schedule-versions');
+    if (versionsEl) versionsEl.innerHTML = versions.length
+      ? `<div class="version-stack">${versions.map(v => `<span class="badge badge-blue">${esc(v)}</span>`).join('')}</div>`
+      : '-';
 
     const rds = o.related_departments ? o.related_departments.split(',').filter(Boolean) : [];
     document.getElementById('detail-related-depts').innerHTML = rds.length ? rds.map(d => '<span class="badge badge-blue">' + esc(d.trim()) + '</span>').join(' ') : '-';
@@ -362,8 +364,7 @@ async function viewOrder(id) {
 
 async function scanAndLinkOrderFiles(orderId) {
   try {
-    const r = await fetch(`/api/orders/${orderId}/scan-files`);
-    const d = await r.json();
+    const d = await apiRaw(`/api/orders/${orderId}/scan-files`);
     if (!d.success) return;
     if (d.count > 0) { showToast(`已自动关联 ${d.count} 个流转文件`, 'success'); viewOrder(orderId); }
   } catch (e) { /* 静默 */ }
@@ -372,13 +373,11 @@ async function scanAndLinkOrderFiles(orderId) {
 async function refreshOrderFiles() {
   const orderId = document.getElementById('detail-order-id').value;
   if (!orderId) return;
-  const btn = document.querySelector('button[onclick="refreshOrderFiles()"]');
+  const btn = document.querySelector('button[data-action="refreshOrderFiles"]');
   const orig = btn?.textContent || '🔄 刷新关联';
   if (btn) { btn.disabled = true; btn.textContent = '⏳ 刷新中...'; }
   try {
-    const r = await fetch(`/api/orders/${orderId}/scan-files?refresh=1`);
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api(`/api/orders/${orderId}/scan-files?refresh=1`);
     let msgs = [];
     if (d.cleaned > 0) msgs.push(`已清理 ${d.cleaned} 个失效记录`);
     if (d.count > 0) msgs.push(`新关联 ${d.count} 个文件`);
@@ -431,7 +430,7 @@ function renderDetailPoints(points) {
     const batchPct = Math.round(scheduled / pts.length * 100);
 
     html += `<div class="batch-card" style="border:1px solid #e8e8e8;border-radius:8px;margin-bottom:12px;overflow:hidden">`;
-    html += `<div class="batch-header" style="margin:0;border-left:4px solid ${allScheduled ? '#52c41a' : (anyScheduled ? '#fa8c16' : '#d9d9d9')};border-radius:0;cursor:pointer" onclick="this.nextElementSibling.classList.toggle('batch-collapsed')">
+    html += `<div class="batch-header" style="margin:0;border-left:4px solid ${allScheduled ? '#52c41a' : (anyScheduled ? '#fa8c16' : '#d9d9d9')};border-radius:0;cursor:pointer" data-action="toggleBatchCollapsed" data-args='["@el"]' role="button" tabindex="0">
       <div class="batch-header-left">
         <span style="font-size:13px;color:#999;cursor:pointer" title="点击折叠/展开">▼</span>
         <span class="batch-title" style="font-size:15px">📁 ${batchLabel}</span>
@@ -443,7 +442,7 @@ function renderDetailPoints(points) {
           <div style="height:100%;width:${batchPct}%;background:${allScheduled ? '#52c41a' : '#fa8c16'};border-radius:3px"></div>
         </div>
         <span style="font-size:11px;color:#999">${batchPct}%</span>
-        ${!allScheduled ? `<button class="btn btn-sm btn-success" onclick="event.stopPropagation();batchScheduleSubOrder(${oid},'${batch}')">📋 整批排期</button>` : ''}
+        ${!allScheduled ? `<button class="btn btn-sm btn-success" ${actionAttrs('batchScheduleSubOrder', oid, batch)}>📋 整批排期</button>` : ''}
         <span style="font-size:11px;color:#ccc">▼</span>
       </div>
     </div>`;
@@ -455,7 +454,7 @@ function renderDetailPoints(points) {
   if (unbatched.length) {
     if (batchKeys.length) {
       html += `<div class="batch-card" style="border:1px solid #e8e8e8;border-radius:8px;margin-bottom:12px;overflow:hidden;opacity:0.85">
-        <div class="batch-header" style="margin:0;border-left:4px solid #d9d9d9;border-radius:0;background:#fafafa;cursor:pointer" onclick="this.nextElementSibling.classList.toggle('batch-collapsed')">
+        <div class="batch-header" style="margin:0;border-left:4px solid #d9d9d9;border-radius:0;background:#fafafa;cursor:pointer" data-action="toggleBatchCollapsed" data-args='["@el"]' role="button" tabindex="0">
           <div class="batch-header-left">
             <span style="font-size:13px;color:#999;cursor:pointer" title="点击折叠/展开">▼</span>
             <span style="font-size:14px;color:#999">📋 基础需求点（无子单）</span>
@@ -494,16 +493,16 @@ function renderPointItem(p, oid) {
   return `<div class="point-item">
     <div class="point-info">
       <div class="point-number">${esc(p.point_number)}${tag}</div>
-      <div id="${descId}" class="point-desc ${isLong ? 'point-desc-clamped' : ''}" onclick="${isLong ? `togglePointDesc('${descId}')` : ''}">${esc(p.description).replace(/\n/g, '<br>')}</div>
-      ${isLong ? `<span class="desc-toggle-btn" onclick="togglePointDesc('${descId}')">展开全文 ▼</span>` : ''}
+      <div id="${descId}" class="point-desc ${isLong ? 'point-desc-clamped' : ''}" ${isLong ? actionAttrs('togglePointDesc', descId) : ''}>${esc(p.description).replace(/\n/g, '<br>')}</div>
+      ${isLong ? `<span class="desc-toggle-btn" ${actionAttrs('togglePointDesc', descId)}>展开全文 ▼</span>` : ''}
       ${schedHtml}
     </div>
     <div class="point-actions">
-      <button class="btn btn-sm" onclick="copyPointDesc(${p.id})" title="复制该需求点描述原文（保留换行）">📋 复制</button>
-      <button class="btn btn-sm" onclick="editPoint(${p.id},${oid})">编辑</button>
-      ${!has ? `<button class="btn btn-sm btn-success" onclick="showScheduleModal(${p.id},${oid})">排期</button>`
-        : all.map(s => `<button class="btn btn-sm" onclick="openEditScheduleModal(${s.id},${oid})">修改排期</button><button class="btn btn-sm btn-danger" onclick="deleteScheduleFromDetail(${s.id})">移除排期</button>`).join('')}
-      <button class="btn btn-sm btn-danger" onclick="deletePoint(${p.id})">删除</button>
+      <button class="btn btn-sm" data-action="copyPointDesc" data-args='[${p.id}]' title="复制该需求点描述原文（保留换行）">📋 复制</button>
+      <button class="btn btn-sm" data-action="editPoint" data-args='[${p.id},${oid}]'>编辑</button>
+      ${!has ? `<button class="btn btn-sm btn-success" data-action="showScheduleModal" data-args='[${p.id},${oid}]'>排期</button>`
+        : all.map(s => `<button class="btn btn-sm" data-action="openEditScheduleModal" data-args='[${s.id},${oid}]'>修改排期</button><button class="btn btn-sm btn-danger" data-action="deleteScheduleFromDetail" data-args='[${s.id}]'>移除排期</button>`).join('')}
+      <button class="btn btn-sm btn-danger" data-action="deletePoint" data-args='[${p.id}]'>删除</button>
     </div>
   </div>`;
 }
@@ -623,7 +622,7 @@ async function editPoint(id, oid) {
 }
 
 async function deletePoint(id) {
-  if (!confirm('确定删除？')) return;
+  if (!await confirmDialog('确定删除？')) return;
   try {
     await api(`/api/points/${id}`, { method: 'DELETE' });
     showToast('已删除', 'success');
@@ -668,9 +667,7 @@ async function uploadFile() {
   const fb = document.getElementById('file-batch')?.value;
   if (fb) fd.append('sub_batch', fb);
   try {
-    const r = await fetch(`/api/orders/${oid}/files`, { method: 'POST', body: fd });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api(`/api/orders/${oid}/files`, { method: 'POST', body: fd });
     showToast('上传成功', 'success');
     fi.value = '';
     viewOrder(oid);
@@ -678,7 +675,7 @@ async function uploadFile() {
 }
 
 async function deleteFile(id) {
-  if (!confirm('确定删除？\n文件将被移入回收站，可随时恢复。')) return;
+  if (!await confirmDialog('确定删除？\n文件将被移入回收站，可随时恢复。')) return;
   try {
     await api(`/api/files/${id}`, { method: 'DELETE' });
     showToast('已移入回收站', 'success');
@@ -760,11 +757,7 @@ async function confirmBatchSchedule() {
 
   if (!schedules.length) { showToast('未配置任何需求点的系统和版本，请逐点填写', 'error'); return; }
   try {
-    const r = await fetch(`/api/meetings/${meetingId}/schedules/batch`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schedules })
-    });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api(`/api/meetings/${meetingId}/schedules/batch`, { method: 'POST', body: { schedules } });
     let msg = `排期成功：${d.data.count} 项`;
     if (skipped.length) msg += `，跳过 ${skipped.length} 项（${skipped.join('；')}）`;
     showToast(msg, 'success');

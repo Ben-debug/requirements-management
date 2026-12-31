@@ -8,15 +8,14 @@ function exportFiltered() {
   const params = getFilterParams();
   delete params.page;
   delete params.pageSize;
-  const qs = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  const qs = buildFilterQuery(params);
   doExport(qs ? `/api/export/filtered?${qs}` : '/api/export');
 }
 
 async function doExport(url) {
   showToast('正在导出...', 'info');
   try {
-    const r = await fetch(url);
-    if (!r.ok) { const e = await r.json().catch(() => {}); throw new Error(e?.message || '导出失败'); }
+    const r = await apiFetch(url);
     const blob = await r.blob();
     const cd = r.headers.get('Content-Disposition');
     let filename = `需求单信息-${new Date().toISOString().slice(0, 10)}.xlsx`;
@@ -45,9 +44,7 @@ document.getElementById('import-file')?.addEventListener('change', async e => {
   const fd = new FormData(); fd.append('file', f);
   showToast('正在导入...', 'info');
   try {
-    const r = await fetch('/api/import', { method: 'POST', body: fd });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api('/api/import', { method: 'POST', body: fd });
     const stats = [
       { label: '需求单', count: d.data.orderCount },
       { label: '需求点', count: d.data.pointCount }

@@ -72,3 +72,150 @@ function showResultModal(options) {
 
 /** 填充筛选下拉框（排期查询页用）：与 fillSelect 实现一致，保留旧调用名 */
 const fillFilter = fillSelect;
+
+// ---- 通用多选筛选下拉（隐藏 select multiple 为唯一状态源）----
+function msGetValues(id) {
+  const sel = document.getElementById(id);
+  return sel ? Array.from(sel.selectedOptions || []).map(o => o.value) : [];
+}
+
+function msOptionLabel(sel, value) {
+  const opt = Array.from(sel.options || []).find(o => o.value === value);
+  return opt ? (opt.textContent || opt.value) : value;
+}
+
+function msUpdateLabel(id) {
+  const sel = document.getElementById(id);
+  const label = document.getElementById(id + '-label');
+  if (!sel || !label) return;
+  const vals = msGetValues(id);
+  const placeholder = sel.dataset.placeholder || '全部';
+  const labels = vals.map(v => msOptionLabel(sel, v));
+  if (!vals.length || (sel.options.length && vals.length === sel.options.length)) label.textContent = placeholder;
+  else if (labels.length <= 2) label.textContent = labels.join('、');
+  else label.textContent = labels.length + ' 个';
+  label.title = labels.join('、');
+}
+
+function msRenderPanel(id) {
+  const sel = document.getElementById(id);
+  const list = document.getElementById(id + '-list');
+  if (!sel || !list) return;
+  const vals = msGetValues(id);
+  list.innerHTML = '';
+  Array.from(sel.options).forEach(o => {
+    const label = document.createElement('label');
+    label.className = 'ms-option';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = o.value;
+    cb.checked = vals.indexOf(o.value) !== -1;
+    cb.onchange = () => msOnOptionChange(id, o.value, cb.checked);
+    const span = document.createElement('span');
+    span.textContent = o.textContent || o.value;
+    label.appendChild(cb);
+    label.appendChild(span);
+    list.appendChild(label);
+  });
+  if (!sel.options.length) {
+    const empty = document.createElement('div');
+    empty.className = 'ms-empty';
+    empty.textContent = '暂无可选项';
+    list.appendChild(empty);
+  }
+  const all = document.getElementById(id + '-all');
+  if (all) all.checked = sel.options.length > 0 && vals.length === sel.options.length;
+}
+
+function msOnOptionChange(id, value, checked) {
+  const sel = document.getElementById(id);
+  if (!sel) return;
+  const opt = Array.from(sel.options).find(o => o.value === value);
+  if (opt) opt.selected = checked;
+  const all = document.getElementById(id + '-all');
+  if (all) all.checked = sel.options.length > 0 && msGetValues(id).length === sel.options.length;
+  msUpdateLabel(id);
+}
+
+function msSetValues(id, values) {
+  const sel = document.getElementById(id);
+  if (!sel) return;
+  const set = new Set(values || []);
+  Array.from(sel.options).forEach(o => { o.selected = set.has(o.value); });
+  msRenderPanel(id);
+  msUpdateLabel(id);
+}
+
+function msSetOptions(id, options, placeholder) {
+  const sel = document.getElementById(id);
+  if (!sel) return;
+  const prev = msGetValues(id);
+  sel.innerHTML = '';
+  (options || []).forEach(v => {
+    const o = document.createElement('option');
+    o.value = v;
+    o.textContent = v;
+    if (prev.indexOf(v) !== -1) o.selected = true;
+    sel.appendChild(o);
+  });
+  if (placeholder) sel.dataset.placeholder = placeholder;
+  msRenderPanel(id);
+  msUpdateLabel(id);
+}
+
+function msToggleAll(id, checked) {
+  const sel = document.getElementById(id);
+  if (!sel) return;
+  Array.from(sel.options).forEach(o => { o.selected = checked; });
+  msRenderPanel(id);
+  msUpdateLabel(id);
+}
+
+function msClosePanels(exceptId) {
+  if (typeof document === 'undefined' || !document.querySelectorAll) return;
+  document.querySelectorAll('.ms-panel').forEach(p => {
+    if (!exceptId || p.id !== exceptId + '-panel') p.style.display = 'none';
+  });
+}
+
+function msTogglePanel(id) {
+  const panel = document.getElementById(id + '-panel');
+  if (!panel) return;
+  const open = panel.style.display !== 'none';
+  msClosePanels();
+  if (!open) { panel.style.display = 'block'; msRenderPanel(id); }
+}
+
+/** 将筛选参数对象拼为查询串；数组值输出重复参数，与后端多选口径一致 */
+function buildFilterQuery(params) {
+  const parts = [];
+  Object.entries(params || {}).forEach(([k, v]) => {
+    if (v == null || v === '') return;
+    if (Array.isArray(v)) {
+      v.forEach(item => { if (item != null && item !== '') parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(item)}`); });
+    } else {
+      parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+    }
+  });
+  return parts.join('&');
+}
+
+/** 通用折叠：流转文件分组（同步箭头状态） */
+function toggleFileGroup(el) {
+  if (!el) return;
+  el.nextElementSibling?.classList.toggle('collapsed');
+  el.querySelector('.group-arrow')?.classList.toggle('collapsed');
+}
+
+/** 通用折叠：需求点批次正文 */
+function toggleBatchCollapsed(el) {
+  el?.nextElementSibling?.classList.toggle('batch-collapsed');
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('click', e => {
+    if (e.target && e.target.closest && e.target.closest('.ms-wrap')) return;
+    msClosePanels();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') msClosePanels(); });
+}

@@ -95,6 +95,7 @@ window.addEventListener('hashchange', function () {
 // ---- 全局回车触发的绑定 ----
 document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('filter-keyword')?.addEventListener('keydown', e => { if (e.key === 'Enter') applyFilters(); });
+  ['filter-department', 'filter-is-scheduled', 'filter-ccb-meeting', 'filter-tag'].forEach(msUpdateLabel);
   const sb = document.getElementById('point-sub-batch');
   if (sb) sb.addEventListener('input', updatePointBatchPreview);
 });

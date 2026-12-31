@@ -86,7 +86,7 @@ function renderDashDeptOptions() {
   const opts = state.dashboardDeptOptions || [];
   const sel = state.dashboardDepartments || [];
   list.innerHTML = opts.length
-    ? opts.map(d => `<label class="dash-dept-option"><input type="checkbox" value="${dashAttr(d)}"${sel.indexOf(d) !== -1 ? ' checked' : ''} onchange="onDashDeptChange()"> <span>${esc(d)}</span></label>`).join('')
+    ? opts.map(d => `<label class="dash-dept-option"><input type="checkbox" value="${dashAttr(d)}"${sel.indexOf(d) !== -1 ? ' checked' : ''} data-on="change" data-action="onDashDeptChange"> <span>${esc(d)}</span></label>`).join('')
     : '<div class="dash-dept-empty">暂无可选部门</div>';
   const all = document.getElementById('dash-dept-all');
   if (all) all.checked = opts.length > 0 && sel.length === opts.length;
@@ -217,7 +217,7 @@ async function loadDrilldown(page) {
       const thead = `<thead><tr>${d.columns.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead>`;
       const tbody = `<tbody>${d.items.map(row => `<tr>${d.columns.map(c => {
         if (c.key === 'detail') {
-          return `<td><button class="btn btn-sm" onclick="viewOrder(${Number(row.detail) || 0})">详情</button></td>`;
+          return `<td><button class="btn btn-sm" data-action="viewOrder" data-args='[${Number(row.detail) || 0}]'>详情</button></td>`;
         }
         const text = String(row[c.key] == null ? '' : row[c.key]);
         return `<td title="${dashAttr(text)}">${esc(text)}</td>`;

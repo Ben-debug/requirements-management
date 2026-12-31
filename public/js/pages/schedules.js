@@ -20,8 +20,7 @@ async function viewMeeting(id) {
 
 async function scanAndLinkMeetingFiles(meetingId) {
   try {
-    const r = await fetch(`/api/meetings/${meetingId}/scan-files`);
-    const d = await r.json();
+    const d = await apiRaw(`/api/meetings/${meetingId}/scan-files`);
     if (!d.success) return;
     if (d.linked) {
       showToast('已自动关联会议纪要文件', 'success');
@@ -86,7 +85,7 @@ function renderBatchDeptTabs() {
   batchState.departments.forEach(d => tabs.push({ name: d, count: batchState.counts[d] || 0 }));
   if (batchState.counts['未指定'] > 0) tabs.push({ name: '未指定', count: batchState.counts['未指定'] });
   c.innerHTML = tabs.map(t =>
-    `<div class="tab-item ${t.name === batchState.activeDept ? 'active' : ''}" data-dept="${esc(t.name)}" onclick="switchUnscheduledDept(this.getAttribute('data-dept'))">${esc(t.name)} <span class="tab-count">${t.count}</span></div>`
+    `<div class="tab-item ${t.name === batchState.activeDept ? 'active' : ''}" data-dept="${esc(t.name)}" data-action="switchUnscheduledDept" data-args='["@attr:data-dept"]' role="button" tabindex="0">${esc(t.name)} <span class="tab-count">${t.count}</span></div>`
   ).join('');
 }
 
@@ -143,9 +142,9 @@ function buildBatchTableHTML(pts, sys, ver) {
     const orderPts = grp.points;
     const orderChecked = orderPts.every(p => isSelected(p.id));
     html += `<div class="schedule-order-card" data-order="${orderPts[0].order_id}" data-order-number="${esc(okey)}">
-      <div class="schedule-order-header" onclick="toggleScheduleOrder(this)">
+      <div class="schedule-order-header" data-action="toggleScheduleOrder" data-args='["@el"]' role="button" tabindex="0">
         <div class="header-left">
-          <input type="checkbox" class="order-select-all" ${orderChecked ? 'checked' : ''} onclick="event.stopPropagation();toggleOrderPoints(this)" title="全选本单">
+          <input type="checkbox" class="order-select-all" ${orderChecked ? 'checked' : ''} data-action="toggleOrderPoints" data-args='["@el"]' title="全选本单">
           <span class="schedule-order-arrow">▶</span>
           <span style="font-weight:600;font-size:14px;color:#1890ff">${esc(okey)}</span>
           <span style="font-size:13px;color:#333;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(grp.order_name)}</span>
@@ -166,9 +165,9 @@ function buildBatchTableHTML(pts, sys, ver) {
       const batchLabel = okey + '-' + batch;
       const batchChecked = bpts.every(p => isSelected(p.id));
       html += `<div class="batch-sub-card" style="border:1px solid #e8e8e8;border-radius:6px;margin-bottom:8px;overflow:hidden;background:#fff">
-        <div class="batch-sub-header" onclick="toggleBatchBody(this)" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 12px;background:#f0f5ff;border-left:3px solid #1890ff;user-select:none">
+        <div class="batch-sub-header" data-action="toggleBatchBody" data-args='["@el"]' style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 12px;background:#f0f5ff;border-left:3px solid #1890ff;user-select:none" role="button" tabindex="0">
           <span class="batch-expand-arrow" style="font-size:12px;color:#999;transition:transform .2s;width:14px;text-align:center">▶</span>
-          <input type="checkbox" class="point-cb batch-selector" value="${bpts[0].id}" data-order="${bpts[0].order_id}" data-batch="${batch}" ${batchChecked ? 'checked' : ''} onclick="event.stopPropagation();toggleBatchPoints(this)">
+          <input type="checkbox" class="point-cb batch-selector" value="${bpts[0].id}" data-order="${bpts[0].order_id}" data-batch="${batch}" ${batchChecked ? 'checked' : ''} data-action="toggleBatchPoints" data-args='["@el"]'>
           <span style="font-weight:600;font-size:13px;color:#1890ff">📁 ${esc(batchLabel)}</span>
           <span class="badge badge-blue">${bpts.length}项</span>
           <span style="font-size:11px;color:#999;margin-left:auto">点击展开逐点设置</span>
@@ -203,7 +202,7 @@ function renderBatchSchedulePointRow(p, sys, ver, okey, batch, sel) {
       <input type="text" class="batch-input" ${batchInput} style="width:62px;padding:1px 4px;border:1px solid #d9d9d9;border-radius:3px;font-size:11px">
       <div style="flex:1;min-width:0">
         <div id="${descId}" class="${isLong ? 'point-desc-clamped' : ''}" style="font-size:12px;color:#555;line-height:1.5">${esc(p.description).replace(/\n/g, '<br>')}</div>
-        ${isLong ? `<span class="desc-toggle-btn" onclick="toggleBatchDesc('${descId}')" style="font-size:11px">展开全文 ▼</span>` : ''}
+        ${isLong ? `<span class="desc-toggle-btn" ${actionAttrs('toggleBatchDesc', descId)} style="font-size:11px" role="button" tabindex="0">展开全文 ▼</span>` : ''}
       </div>
     </div>
     <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-left:24px">
@@ -230,11 +229,7 @@ async function saveBatchSchedules() {
 
   if (!schedules.length) { showToast('请勾选需求点并选择系统与版本', 'error'); return; }
   try {
-    const r = await fetch(`/api/meetings/${meetingId}/schedules/batch`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ schedules })
-    });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api(`/api/meetings/${meetingId}/schedules/batch`, { method: 'POST', body: { schedules } });
     showToast(`成功添加 ${d.data.count} 个`, 'success');
     closeModal('unscheduled-points-modal');
     batchState.selections = {};
@@ -322,10 +317,9 @@ async function createVersionFor(selectId) {
     if (!opt) { opt = document.createElement('option'); opt.value = value; opt.textContent = value; sel.appendChild(opt); }
     sel.value = value;
   };
-  const post = force => fetch('/api/config', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ category: 'version', label, force })
-  }).then(r => r.json());
+  const post = force => apiRaw('/api/config', {
+    method: 'POST', body: { category: 'version', label, force }
+  });
   try {
     const d = await post(false);
     if (d.success) { pick(label); showToast('版本已创建', 'success'); return; }
@@ -336,7 +330,7 @@ async function createVersionFor(selectId) {
     }
     if (d.code === 'SIMILAR') {
       const existing = d.data.existing;
-      if (confirm(`检测到相近版本「${existing}」，是否直接使用该版本？\n取消则仍按「${label}」新建`)) {
+      if (await confirmDialog(`检测到相近版本「${existing}」，是否直接使用该版本？\n取消则仍按「${label}」新建`)) {
         pick(existing); showToast('已使用现有版本', 'success'); return;
       }
       const forced = await post(true);
@@ -376,12 +370,10 @@ async function confirmQuickSchedule() {
   const isProject = document.getElementById('detail-schedule-is-project').checked ? 1 : 0;
   const projectName = isProject ? document.getElementById('detail-schedule-project').value : null;
   try {
-    const r = await fetch(`/api/meetings/${meetingId}/schedules`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ order_id: parseInt(orderId), point_id: parseInt(pointId), system: systems.join(','), version, is_project: isProject, project_name: projectName })
+    const d = await api(`/api/meetings/${meetingId}/schedules`, {
+      method: 'POST',
+      body: { order_id: parseInt(orderId), point_id: parseInt(pointId), system: systems.join(','), version, is_project: isProject, project_name: projectName }
     });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
     showToast('排期成功', 'success');
     closeModal('quick-schedule-modal');
     viewOrder(parseInt(orderId));
@@ -450,7 +442,7 @@ async function confirmEditSchedule() {
 }
 
 async function deleteScheduleFromDetail(id) {
-  if (!confirm('确定移除？')) return;
+  if (!await confirmDialog('确定移除？')) return;
   try {
     await api(`/api/schedules/${id}`, { method: 'DELETE' });
     showToast('已移除', 'success');
@@ -459,7 +451,7 @@ async function deleteScheduleFromDetail(id) {
 }
 
 async function deleteScheduleFromMeeting(id) {
-  if (!confirm('确定移除？')) return;
+  if (!await confirmDialog('确定移除？')) return;
   try {
     await api(`/api/schedules/${id}`, { method: 'DELETE' });
     showToast('已移除', 'success');
@@ -493,14 +485,12 @@ async function openEditScheduleModalFromMeeting(scheduleId) {
 async function batchGenerateAssessments() {
   const meetingId = document.getElementById('schedule-meeting-id').value;
   if (!meetingId) { showToast('请先选择会议', 'error'); return; }
-  if (!confirm('确定为该会议中已排期的需求单生成意向书及评估表？已存在的将自动跳过。')) return;
-  const btn = event?.target || document.querySelector('button[onclick="batchGenerateAssessments()"]');
+  if (!await confirmDialog('确定为该会议中已排期的需求单生成意向书及评估表？已存在的将自动跳过。')) return;
+  const btn = event?.target || document.querySelector('button[data-action="batchGenerateAssessments"]');
   const originalText = btn?.textContent || '📝 批量生成意向书评估表';
   if (btn) { btn.disabled = true; btn.textContent = '⏳ 批量生成中...'; }
   try {
-    const r = await fetch(`/api/meetings/${meetingId}/generate-assessments`, { method: 'POST' });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api(`/api/meetings/${meetingId}/generate-assessments`, { method: 'POST' });
     const details = (d.data?.results || []).map(r => '  ' + (r.generated ? '✅' : '⏭️') + ' ' + r.message).join('\n');
     showToast(`✅ ${d.message}`, 'success');
     alert(`处理结果：\n${d.message}\n\n${details}`);
@@ -515,9 +505,7 @@ async function loadScheduleFilter() {
     const qs = new URLSearchParams({ page: state.schedulePage, pageSize: resolvePreference('schedules', 'pageSize') });
     const initialGroup = resolvePreference('schedules', 'group_by');
     if (initialGroup) qs.set('group_by', initialGroup);
-    const r = await fetch(`/api/schedules/filter?${qs}`);
-    const result = await r.json();
-    if (!result.success) throw new Error(result.message);
+    const result = await api(`/api/schedules/filter?${qs}`);
     fillFilter('filter-version', result.filters.versions, '全部版本');
     fillFilter('filter-schedule-department', result.filters.departments, '全部部门');
     fillFilter('filter-meeting', result.filters.meetings, '全部会议');
@@ -541,9 +529,7 @@ async function applyFilter() {
   params.set('page', state.schedulePage);
   params.set('pageSize', resolvePreference('schedules', 'pageSize'));
   try {
-    const r = await fetch(`/api/schedules/filter?${params}`);
-    const result = await r.json();
-    if (!result.success) throw new Error(result.message);
+    const result = await api(`/api/schedules/filter?${params}`);
     renderScheduleResults(result);
   } catch (e) { showToast(e.message, 'error'); }
 }
@@ -587,7 +573,7 @@ function renderScheduleResults(result) {
   c.innerHTML = html;
 
   if (totalPages > 1) {
-    pc.innerHTML = `<button class="page-btn" onclick="gotoSchedulePage(1)" ${page <= 1 ? 'disabled' : ''}>«</button><button class="page-btn" onclick="gotoSchedulePage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>‹</button><span class="page-info">第 ${page}/${totalPages} 页 (共${total}条)</span><button class="page-btn" onclick="gotoSchedulePage(${page + 1})" ${page >= totalPages ? 'disabled' : ''}>›</button><button class="page-btn" onclick="gotoSchedulePage(${totalPages})" ${page >= totalPages ? 'disabled' : ''}>»</button>`;
+    pc.innerHTML = `<button class="page-btn" data-action="gotoSchedulePage" data-args='[1]' ${page <= 1 ? 'disabled' : ''}>«</button><button class="page-btn" data-action="gotoSchedulePage" data-args='[${page - 1}]' ${page <= 1 ? 'disabled' : ''}>‹</button><span class="page-info">第 ${page}/${totalPages} 页 (共${total}条)</span><button class="page-btn" data-action="gotoSchedulePage" data-args='[${page + 1}]' ${page >= totalPages ? 'disabled' : ''}>›</button><button class="page-btn" data-action="gotoSchedulePage" data-args='[${totalPages}]' ${page >= totalPages ? 'disabled' : ''}>»</button>`;
   } else pc.innerHTML = '';
 }
 

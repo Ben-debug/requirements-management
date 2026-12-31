@@ -128,7 +128,7 @@ async function generateAssessmentForOrder(orderId, meetingId, db) {
   if (!fs.existsSync(templatePath)) return { generated: false, message: '请先上传 Word 模板（参数配置 → 模板管理）' };
 
   // 单需求单与批量共用同一判断：已有生成文件则跳过，文件已被移走则清理失效记录后重新生成
-  const existing = db.prepare("SELECT id, file_path FROM flow_files WHERE order_id=? AND file_type='需求意向书及评估表'").get(orderId);
+  const existing = db.prepare("SELECT id, file_path FROM flow_files WHERE order_id=? AND file_type='需求意向书及评估表' AND deleted_at IS NULL").get(orderId);
   if (existing) {
     if (fs.existsSync(existing.file_path)) {
       return { generated: false, message: `"${order.order_number}-${order.name}" 已存在，跳过` };
@@ -190,10 +190,11 @@ async function generateAssessmentForOrder(orderId, meetingId, db) {
 
   await generateAssessmentDoc(templatePath, destPath, data, pointDescriptions);
 
+  const storedFileName = path.basename(destPath);
   db.prepare('INSERT INTO flow_files (order_id,file_type,original_name,stored_name,file_path) VALUES (?,?,?,?,?)')
-    .run(orderId, '需求意向书及评估表', outputFileName, path.basename(destPath), destPath);
+    .run(orderId, '需求意向书及评估表', storedFileName, storedFileName, destPath);
 
-  return { generated: true, file_name: outputFileName, message: `"${order.order_number}-${order.name}" 生成成功` };
+  return { generated: true, file_name: storedFileName, message: `"${order.order_number}-${order.name}" 生成成功` };
 }
 
 module.exports = {

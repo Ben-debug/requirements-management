@@ -100,7 +100,7 @@ async function doGlobalSearch(keyword) {
                 return '✅ ' + systems.map(x => esc(x.trim())).join(',') + ' | ' + esc(s.version || '');
               }).join('；')
             : '⏳ 待排期';
-          html += '<div class="search-dropdown-item" role="option" aria-selected="false" data-order-id="' + o.id + '" onclick="closeSearchAndView(' + o.id + ')">';
+          html += '<div class="search-dropdown-item" role="option" aria-selected="false" data-order-id="' + o.id + '" data-action="closeSearchAndView" data-args="[' + o.id + ']" tabindex="0">';
           html += '<div class="point-item"><span class="pt-num">' + esc(p.point_number) + '</span> ' + esc(p.description.substring(0, 60)) + (p.description.length > 60 ? '...' : '') + '</div>';
           html += '<div style="font-size:11px;color:#999;margin-top:2px">' + scheduled + '</div>';
           html += '</div>';
@@ -109,13 +109,13 @@ async function doGlobalSearch(keyword) {
         if (extra > 0) html += '<div class="search-dropdown-note">另有 ' + extra + ' 个需求点未命中，点击查看全部</div>';
       } else {
         const count = o.pointCount || 0;
-        html += '<div class="search-dropdown-item" role="option" aria-selected="false" data-order-id="' + o.id + '" onclick="closeSearchAndView(' + o.id + ')">';
+        html += '<div class="search-dropdown-item" role="option" aria-selected="false" data-order-id="' + o.id + '" data-action="closeSearchAndView" data-args="[' + o.id + ']" tabindex="0">';
         html += '<div style="font-size:13px;color:#999">' + (count ? '共 ' + count + ' 个需求点，未命中关键词（点击查看）' : '(无需求点)') + '</div></div>';
       }
     });
     if (r.truncated) {
       html += '<div class="search-dropdown-note">已显示前 ' + data.length + ' 条 / 共 ' + r.total + ' 条</div>';
-      html += '<div class="search-dropdown-item search-result-footer" role="option" aria-selected="false" onclick="viewAllSearchResults()">查看全部结果 →</div>';
+      html += '<div class="search-dropdown-item search-result-footer" role="option" aria-selected="false" data-action="viewAllSearchResults" tabindex="0">查看全部结果 →</div>';
     }
     resultsEl.innerHTML = html;
     searchActive = -1;

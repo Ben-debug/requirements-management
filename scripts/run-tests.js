@@ -28,6 +28,77 @@ const xlsx = require('xlsx');
 
 const ROOT = path.join(__dirname, '..');
 const UPLOADS = path.join(ROOT, 'public', 'uploads');
+
+// ------------------------------------------------------------------
+// 前端源码结构化解析：断言语义而非源码排版/属性顺序，便于 CSS/HTML 重构
+// ------------------------------------------------------------------
+/** 解析 CSS 为 selector -> (property -> value) 映射，忽略注释 */
+function parseCss(css) {
+  const rules = new Map();
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const re = /([^{}]+)\{([^{}]*)\}/g;
+  let m;
+  while ((m = re.exec(clean))) {
+    const selector = m[1].trim().replace(/\s+/g, ' ');
+    if (!selector || selector.startsWith('@')) continue;
+    const decls = new Map();
+    m[2].split(';').forEach(d => {
+      const i = d.indexOf(':');
+      if (i > 0) decls.set(d.slice(0, i).trim(), d.slice(i + 1).trim());
+    });
+    // 逗号分隔的选择器组拆开登记，便于按单个选择器查询
+    selector.split(',').forEach(part => {
+      const sel = part.trim();
+      if (!sel) return;
+      const merged = rules.get(sel) || new Map();
+      decls.forEach((v, k) => merged.set(k, v));
+      rules.set(sel, merged);
+    });
+  }
+  return rules;
+}
+/** 选择器存在性检查：支持后代/子元素/伪类等派生写法 */
+function hasCssSelector(rules, needle) {
+  const n = needle.trim();
+  for (const key of rules.keys()) {
+    if (key === n || /^[ >:.]/.test(key.slice(n.length)) && key.startsWith(n)) return true;
+  }
+  return false;
+}
+function cssDecl(rules, selector, prop) {
+  return rules.get(selector)?.get(prop);
+}
+/** 解析 var(--token) 为 :root 中定义的字面值；非变量直接返回原值 */
+function cssValue(css, value) {
+  const m = String(value || '').match(/^var\((--[a-z0-9-]+)\)$/i);
+  if (!m) return value;
+  const def = css.match(new RegExp(m[1].replace(/-/g, '\\-') + '\\s*:\\s*([^;}]+)'));
+  return def ? def[1].trim() : value;
+}
+
+/** 校验函数已列入 app.js 的模块导出注册表 */
+function assertAppExports(app, names) {
+  const registry = app.slice(app.indexOf('const MODULES ='), app.indexOf('const App ='));
+  assert.ok(registry.length > 0, 'app.js 应有模块导出注册表');
+  names.forEach(fn => assert.ok(new RegExp('\\b' + fn + '\\b').test(registry), '未导出：' + fn));
+}
+
+/** 解析 HTML 标签与属性，按 id 建索引（不依赖属性顺序/空格） */
+function parseHtmlById(html) {
+  const byId = new Map();
+  const tagRe = /<([a-zA-Z][\w-]*)\b([^>]*)>/g;
+  let m;
+  while ((m = tagRe.exec(html))) {
+    const tag = m[1].toLowerCase();
+    const attrs = new Map();
+    const attrRe = /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+    let a;
+    while ((a = attrRe.exec(m[2]))) attrs.set(a[1].toLowerCase(), a[2] ?? a[3] ?? a[4] ?? '');
+    const id = attrs.get('id');
+    if (id && !byId.has(id)) byId.set(id, { tag, attrs });
+  }
+  return byId;
+}
 const PASSWORD = 'test-pass-123';
 const AUTH = 'Basic ' + Buffer.from('admin:' + PASSWORD).toString('base64');
 
@@ -997,13 +1068,13 @@ test('M. UI 优化', '参数配置拆为业务参数 / 系统配置两个 Tab', 
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   const cfg = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'config.js'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
-  assert.ok(html.includes("switchConfigTab('config-business')"));
-  assert.ok(html.includes("switchConfigTab('config-system')"));
+  assert.ok(html.includes('data-action="switchConfigTab" data-args=\'[\"config-business\"]\''));
+  assert.ok(html.includes('data-action="switchConfigTab" data-args=\'[\"config-system\"]\''));
   assert.ok(html.indexOf('config-body-template') < html.indexOf('id="tab-config-system"'), '模板应在业务 Tab');
   assert.ok(html.indexOf('id="tab-config-system"') < html.indexOf('config-body-paths'), '路径应在系统 Tab');
   assert.ok(html.indexOf('config-body-password') > html.indexOf('id="tab-config-system"'), '口令应在系统 Tab');
   assert.ok(cfg.includes('function switchConfigTab'));
-  assert.ok(app.includes('window.switchConfigTab = switchConfigTab'));
+  assertAppExports(app, ['switchConfigTab']);
 });
 
 // ==================================================================
@@ -1035,7 +1106,7 @@ test('N. 品牌与文档查询 UI', 'footer 与登录页均有本地部署不联
   const login = fs.readFileSync(path.join(ROOT, 'public', 'login.html'), 'utf8');
   assert.ok(login.includes('本地部署') && login.includes('不联网'), '登录页应有本地部署小字');
   const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
-  assert.ok(css.includes('.app-footer .footer-note'));
+  assert.ok(parseCss(css).has('.app-footer .footer-note'));
 });
 test('N. 品牌与文档查询 UI', '登录页说明文字排在卡片下方而非并排', () => {
   const login = fs.readFileSync(path.join(ROOT, 'public', 'login.html'), 'utf8');
@@ -1054,14 +1125,14 @@ test('N. 品牌与文档查询 UI', '文档查询列表为带归档类别列的�
   for (const label of ['文件名', '归档类别', '匹配系统', '关联需求单', '关联部门', '匹配方式', '操作']) {
     assert.ok(tab.includes('<th>' + label + '</th>'), '缺少表头列：' + label);
   }
-  assert.match(tab, /<tbody id="sq-results">/);
+  assert.equal(parseHtmlById(tab).get('sq-results')?.tag, 'tbody');
   const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'specs.js'), 'utf8');
   assert.ok(!src.includes('SPEC_QUERY_PAGE_SIZE'));
   assert.ok(src.includes("renderPagination('sq-pagination', d, 'loadSpecQuery', 'sq-page-size')"));
   assert.ok(src.includes("word_version: 'word版本'") && src.includes("signed_scan: '签字扫描件'"));
   assert.ok(src.includes('class="query-row"'));
   const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
-  assert.ok(css.includes('.query-row .btn-icon{opacity:1}'), '操作按钮不应长期半透明');
+  assert.equal(cssDecl(parseCss(css), '.query-row .btn-icon', 'opacity'), '1', '操作按钮不应长期半透明');
 });
 test('N. 品牌与文档查询 UI', '文档查询分页器生成 sq-page-size 下拉', () => {
   const vm = require('vm');
@@ -1449,7 +1520,7 @@ test('T. 会议分页筛选', '页面提供筛选栏与分页器', () => {
   assert.ok(js.includes('async function loadMeetings(page)'));
   assert.ok(js.includes('resetMeetingFilter'));
   const meetingsHtml = html.slice(html.indexOf('id="page-meetings"'), html.indexOf('<!-- Files Page -->'));
-  assert.match(meetingsHtml, /orders-header-right[\s\S]*?showCreateMeeting\(\)/, '新建排期会议按钮应在标题行右侧');
+  assert.match(meetingsHtml, /orders-header-right[\s\S]*?data-action="showCreateMeeting"/, '新建排期会议按钮应在标题行右侧');
   assert.equal((meetingsHtml.match(/class="filter-bar"/g) || []).length, 2, '会议管理与排期查询均使用筛选栏');
   assert.ok(meetingsHtml.includes('class="filter-actions"'), '查询/重置按钮应在筛选操作区');
 });
@@ -1565,7 +1636,7 @@ test('W. 安全提醒', '主界面与登录页均保留精简的涉密禁令', (
   const login = fs.readFileSync(path.join(ROOT, 'public', 'login.html'), 'utf8');
   assert.ok(index.includes('security-notice'), '主界面应有安全提醒条');
   assert.ok(/<div class="security-notice">严禁处理涉密信息<\/div>/.test(index), '主界面提醒应精简为「严禁处理涉密信息」');
-  assert.ok(/\.security-notice\{[^}]*position:sticky/.test(css), '提醒条样式应保留 position:sticky');
+  assert.equal(cssDecl(parseCss(css), '.security-notice', 'position'), 'sticky', '提醒条样式应保留 position:sticky');
   assert.ok(login.includes('security-banner'), '登录页应有安全提醒');
   assert.ok(/<div class="security-banner">严禁处理涉密信息<\/div>/.test(login), '登录页提醒应精简为「严禁处理涉密信息」');
 });
@@ -2102,7 +2173,7 @@ test('T. 工作台账', '前端导航、页面与脚本已接入', () => {
   assert.ok(html.includes('data-page="ledgers"'), '缺少导航项');
   assert.ok(html.includes('id="page-ledgers"') && html.includes('id="ledger-modal"'), '缺少页面或弹窗');
   assert.ok(html.includes('/js/pages/ledgers.js'), '缺少脚本引用');
-  assert.ok(app.includes('window.loadLedgers = loadLedgers'), '缺少全局函数注册');
+  assertAppExports(app, ['loadLedgers']);
   assert.ok(nav.includes("page === 'ledgers'"), 'navigate 未接入台账页');
 });
 
@@ -2176,7 +2247,7 @@ test('AF. 导航菜单配置', '前端导航项、配置 UI 与显隐逻辑已�
   assert.ok(nav.includes("page === 'dbinspect'"), 'navigate 未接入源表查询页');
   assert.ok(cfg.includes("dbinspect: '🗃️ 源表查询（只读）'"), '配置项缺少源表查询标签');
   assert.ok(html.includes('id="config-body-nav"') && html.includes('id="nav-modules-list"'));
-  assert.ok(app.includes('window.saveNavModules = saveNavModules'));
+  assertAppExports(app, ['saveNavModules']);
   assert.ok(nav.includes('function applyNavVisibility') && nav.includes('isNavModuleVisible'));
   assert.ok(cfg.includes('async function loadNavModules') && cfg.includes('async function saveNavModules'));
 });
@@ -2191,9 +2262,9 @@ test('AG. 需求点复制与编辑', '需求点详情逐点提供复制按钮且
   const ctx = { esc: s => String(s == null ? '' : s), document: { getElementById: () => null } };
   vm.runInNewContext(pointPageSrc(), ctx);
   const html = ctx.renderPointItem({ id: 7, point_number: 'A01001', description: '第一行\n第二行', sub_batch: '' }, 3);
-  assert.ok(html.includes('onclick="copyPointDesc(7)"'), '应提供逐点复制按钮');
+  assert.ok(html.includes('data-action="copyPointDesc" data-args=\'[7]\''), '应提供逐点复制按钮');
   assert.ok(html.includes('第一行<br>第二行'), '描述换行应正常展示');
-  assert.ok(html.includes('onclick="editPoint(7,3)"'), '原有编辑入口应保留');
+  assert.ok(html.includes('data-action="editPoint" data-args=\'[7,3]\''), '原有编辑入口应保留');
 });
 
 test('AG. 需求点复制与编辑', 'copyPointDesc 复制当前需求点描述原文并按结果提示', async () => {
@@ -2257,9 +2328,9 @@ test('AG. 需求点复制与编辑', '编辑弹窗、全局函数与放大样式
   assert.ok(modal.includes('id="point-expand-btn"'));
   assert.ok(modal.includes('id="point-desc-count"'));
   for (const fn of ['copyPointDesc', 'togglePointEditorExpand', 'updatePointDescCount']) {
-    assert.ok(app.includes(`window.${fn} = ${fn}`), `缺少全局函数 ${fn}`);
+    assertAppExports(app, [fn]);
   }
-  assert.ok(css.includes('.modal-point.point-editor-expanded'), '缺少放大编辑样式');
+  assert.ok(parseCss(css).has('.modal-point.point-editor-expanded'), '缺少放大编辑样式');
 });
 
 test('AG. 需求点复制与编辑', 'copyText 在局域网 http 非安全上下文回退 execCommand', async () => {
@@ -2432,8 +2503,8 @@ test('AJ. 版本新建去重', '旧别名命中返回 SIMILAR，force 可强制�
 
 test('AJ. 版本新建去重', '排期弹窗提供新建版本入口，确认后使用现有版本', async () => {
   const page = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  assert.ok(page.includes("createVersionFor('detail-schedule-version')"), '单条排期缺少新建版本按钮');
-  assert.ok(page.includes("createVersionFor('edit-schedule-version')"), '修改排期缺少新建版本按钮');
+  assert.ok(page.includes('data-action="createVersionFor" data-args=\'[\"detail-schedule-version\"]\''), '单条排期缺少新建版本按钮');
+  assert.ok(page.includes('data-action="createVersionFor" data-args=\'[\"edit-schedule-version\"]\''), '修改排期缺少新建版本按钮');
 
   const vm = require('vm');
   const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'schedules.js'), 'utf8');
@@ -2448,11 +2519,12 @@ test('AJ. 版本新建去重', '排期弹窗提供新建版本入口，确认后
         createElement: () => ({ value: '', textContent: '' })
       },
       prompt: () => ' V1 ',
-      confirm: () => confirmResult,
+      confirmDialog: async () => confirmResult,
       showToast: (m, t) => toasts.push([m, t]),
-      fetch: async (url, init) => {
-        calls.push(JSON.parse(init.body));
-        return { json: async () => reply(JSON.parse(init.body)) };
+      apiRaw: async (url, init) => {
+        const body = typeof init.body === 'string' ? JSON.parse(init.body) : init.body;
+        calls.push(body);
+        return reply(body);
       }
     };
     vm.runInNewContext(src, ctx);
@@ -2969,7 +3041,9 @@ test('AS. 数据概览首页', '月度模式只返回一个趋势点，全部模
 test('AS. 数据概览首页', '默认页、导航项、资源版本与接口注册已接线', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   assert.match(html, /data-page="dashboard"/);
-  assert.match(html, /id="page-dashboard" class="page-content" style="display:block"/);
+  const dashEl = parseHtmlById(html).get('page-dashboard');
+  assert.equal(dashEl?.attrs.get('class'), 'page-content');
+  assert.equal(dashEl?.attrs.get('style'), 'display:block');
   assert.match(html, /\/js\/pages\/dashboard\.js\?v=2\.8\.2/);
   assert.match(html, /我的工作平台 v2\.8\.2/);
   assert.ok(!/\?v=2\.5\.[01]/.test(html), '所有静态资源缓存参数应已更新');
@@ -3149,16 +3223,17 @@ test('AT. 概览下钻与导出', '两种 Excel 导出可下载且表头正确',
 
 test('AT. 概览下钻与导出', '弹窗、导出按钮与全局函数已接线', () => {
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
-  assert.match(html, /id="drilldown-modal" class="modal-overlay"/);
-  assert.match(html, /id="drilldown-table"/);
-  assert.match(html, /onclick="exportDashboard\(\)"/);
-  assert.match(html, /onclick="exportDrilldown\(\)"/);
+  const drillEls = parseHtmlById(html);
+  assert.equal(drillEls.get('drilldown-modal')?.attrs.get('class'), 'modal-overlay');
+  assert.equal(drillEls.get('drilldown-table')?.tag, 'table');
+  assert.match(html, /data-action="exportDashboard"/);
+  assert.match(html, /data-action="exportDrilldown"/);
   const js = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'dashboard.js'), 'utf8');
   assert.match(js, /function bindDashboardDelegation/);
   assert.match(js, /function loadDrilldown/);
   const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
-  assert.match(app, /window\.exportDashboard = exportDashboard/);
-  assert.match(app, /window\.gotoDrilldownPage = gotoDrilldownPage/);
+  assertAppExports(app, ['exportDashboard']);
+  assertAppExports(app, ['gotoDrilldownPage']);
 });
 
 // ------------------------------------------------------------------
@@ -3391,13 +3466,54 @@ test('AX. 意向书评估表', '单需求单生成首次成功、再次生成按
   assert.equal(second.data.generated, false);
   assert.match(second.message, /已存在，跳过/);
 });
+let refreshOrderId;
+test('AX. 意向书评估表', '准备刷新关联测试需求单', async () => {
+  const r = await call('/api/orders', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ order_number: 'Z98', name: '刷新关联测试单', department: '交易中心', proposer: '测试', propose_date: '2026-01-01' })
+  });
+  assert.equal(r.status, 200);
+  refreshOrderId = r.json().data.id;
+});
+test('AX. 意向书评估表', '生成后点击刷新关联，docx 记录不消失', async () => {
+  const g = (await call(`/api/orders/${refreshOrderId}/generate-assessment`, { method: 'POST' })).json();
+  assert.equal(g.data.generated, true, JSON.stringify(g));
+  const s = (await call(`/api/orders/${refreshOrderId}/scan-files?refresh=1`)).json();
+  assert.equal(s.cleaned, 0, '刷新不应清理有效的生成文件记录');
+  const files = (await call(`/api/orders/${refreshOrderId}`)).json().data.files;
+  assert.ok(files.some(f => f.original_name === g.data.file_name && f.file_type === '需求意向书及评估表'));
+});
+test('AX. 意向书评估表', '记录丢失时刷新关联可重新关联磁盘上的生成 docx', async () => {
+  const before = (await call(`/api/orders/${refreshOrderId}`)).json().data.files.find(f => f.file_type === '需求意向书及评估表');
+  db.prepare('DELETE FROM flow_files WHERE id=?').run(before.id);
+  const s = (await call(`/api/orders/${refreshOrderId}/scan-files?refresh=1`)).json();
+  assert.equal(s.count, 1, '应重新发现磁盘上的生成 docx');
+  const files = (await call(`/api/orders/${refreshOrderId}`)).json().data.files;
+  assert.ok(files.some(f => f.file_path === before.file_path && f.file_type === '需求意向书及评估表'));
+});
+test('AX. 意向书评估表', '失效路径但同名文件仍在时刷新修正路径而非删除记录', async () => {
+  const before = (await call(`/api/orders/${refreshOrderId}`)).json().data.files.find(f => f.file_type === '需求意向书及评估表');
+  db.prepare('UPDATE flow_files SET file_path=? WHERE id=?').run(path.join(tmpRoot, 'missing', before.stored_name), before.id);
+  const s = (await call(`/api/orders/${refreshOrderId}/scan-files?refresh=1`)).json();
+  assert.equal(s.cleaned, 0, '同名文件仍在时不应删除记录');
+  const after = (await call(`/api/orders/${refreshOrderId}`)).json().data.files.find(f => f.id === before.id);
+  assert.equal(after.file_path, before.file_path, '应修正为磁盘上的实际路径');
+});
+test('AX. 意向书评估表', '回收站中的旧记录不阻塞重新生成', async () => {
+  const before = (await call(`/api/orders/${refreshOrderId}`)).json().data.files.find(f => f.file_type === '需求意向书及评估表');
+  db.prepare("UPDATE flow_files SET deleted_at=datetime('now','localtime') WHERE id=?").run(before.id);
+  const g = (await call(`/api/orders/${refreshOrderId}/generate-assessment`, { method: 'POST' })).json();
+  assert.equal(g.data.generated, true, JSON.stringify(g));
+  const files = (await call(`/api/orders/${refreshOrderId}`)).json().data.files;
+  assert.ok(files.some(f => f.original_name === g.data.file_name));
+});
 test('AX. 意向书评估表', '前端入口与下载按钮已接线', () => {
   const app = fs.readFileSync(path.join(ROOT, 'public/js/app.js'), 'utf8');
-  assert.match(app, /window\.generateAssessmentForOrder = generateAssessmentForOrder/);
-  assert.match(app, /window\.downloadAssessmentTemplate = downloadAssessmentTemplate/);
+  assertAppExports(app, ['generateAssessmentForOrder']);
+  assertAppExports(app, ['downloadAssessmentTemplate']);
   const html = fs.readFileSync(path.join(ROOT, 'public/index.html'), 'utf8');
-  assert.match(html, /onclick="downloadAssessmentTemplate\(\)"/);
-  assert.match(html, /onclick="generateAssessmentForOrder\(/);
+  assert.match(html, /data-action="downloadAssessmentTemplate"/);
+  assert.match(html, /data-action="generateAssessmentForOrder"/);
 });
 
 // ------------------------------------------------------------------
@@ -3482,7 +3598,7 @@ test('AY. 需求单标签', '前端表单、列表与筛选已接线', () => {
   ['filter-tag', 'order-tags', 'detail-tags'].forEach(id => assert.ok(html.includes('id="' + id + '"'), '缺少 ' + id));
   assert.ok(src.includes('name="tags"'), '表单应有多选标签');
   assert.ok(src.includes('params.tag = tag'), '筛选参数应携带标签');
-  assert.ok(app.includes('window.loadTagCheckboxes = loadTagCheckboxes'));
+  assertAppExports(app, ['loadTagCheckboxes']);
 });
 
 // ------------------------------------------------------------------
@@ -3491,8 +3607,10 @@ test('AY. 需求单标签', '前端表单、列表与筛选已接线', () => {
 test('AZ. 图表轴样式', '部门图与趋势图 X/Y 轴共用样式且不被视口拉伸', () => {
   const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
   const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'dashboard.js'), 'utf8');
-  assert.match(css, /\.axis-label\{font-size:10px;fill:#999\}/, '轴标签应有统一样式');
-  assert.doesNotMatch(css, /\.dept-axis-label/, '不应再有部门图专用轴标签字号');
+  const rules = parseCss(css);
+  assert.equal(cssDecl(rules, '.axis-label', 'font-size'), '10px', '轴标签应有统一样式');
+  assert.equal(cssValue(css, cssDecl(rules, '.axis-label', 'fill')), '#999', '轴标签颜色应统一');
+  assert.ok(!rules.has('.dept-axis-label'), '不应再有部门图专用轴标签字号');
   const deptFn = src.slice(src.indexOf('function renderDepartmentChart'), src.indexOf('// ---- 通用横条 ----'));
   const trendFn = src.slice(src.indexOf('function renderTrendChart'), src.indexOf('// ---- 覆盖率仪表条 ----'));
   for (const [name, fn] of [['部门图', deptFn], ['趋势图', trendFn]]) {
@@ -3522,7 +3640,7 @@ test('BA. 配置分区搜索', 'CSS 提供分区、折叠与搜索命中样式',
   ['.config-search-bar{', '.config-section{', '.config-section-header{',
     '.config-section.collapsed .config-section-body{',
     '.config-item.config-search-hidden', '.config-item.config-search-hit']
-    .forEach(sel => assert.ok(css.includes(sel), '缺少样式：' + sel));
+    .forEach(sel => assert.ok(hasCssSelector(parseCss(css), sel.replace(/\{$/, '')), '缺少样式：' + sel));
 });
 test('BA. 配置分区搜索', '目录浏览返回可选磁盘列表', async () => {
   const d = (await call('/api/config/browse')).json();
@@ -3551,7 +3669,7 @@ test('BA. 配置分区搜索', '搜索函数按分组与条目过滤，清空可
     "status.textContent = kw ?", 'filterConfigGroups();'].forEach(s => assert.ok(src.includes(s), '缺少逻辑：' + s));
   const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
   ['toggleConfigSection', 'filterConfigGroups', 'clearConfigSearch']
-    .forEach(fn => assert.ok(app.includes('window.' + fn + ' = ' + fn), '未注册：' + fn));
+    .forEach(fn => assertAppExports(app, [fn]));
 });
 
 // ------------------------------------------------------------------
@@ -3623,7 +3741,7 @@ test('BB. 应用升级包检查', '运维工具 UI 与全局函数已接线', ()
   ['upgrade-package-path', 'upgrade-check-result', 'upgrade-status'].forEach(id => assert.ok(html.includes('id="' + id + '"'), '缺少 ' + id));
   assert.ok(js.includes('function checkUpgradePackage()'));
   assert.ok(js.includes("api('/api/upgrade/check'"));
-  ['checkUpgradePackage', 'clearUpgradeCheck'].forEach(fn => assert.ok(app.includes('window.' + fn + ' = ' + fn)));
+  assertAppExports(app, ['checkUpgradePackage', 'clearUpgradeCheck']);
 });
 
 // ------------------------------------------------------------------
@@ -3697,10 +3815,536 @@ test('BC. 应用升级触发', '前端升级按钮与状态轮询已接线', () 
   const js = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'config.js'), 'utf8');
   const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
   assert.ok(html.includes('id="upgrade-apply-btn"'));
-  assert.ok(html.includes('onclick="applyUpgrade()"'));
-  ['function applyUpgrade()', 'function pollUpgradeStatus()', "fetch('/api/upgrade/status')",
+  assert.ok(html.includes('data-action="applyUpgrade"'));
+  ['function applyUpgrade()', 'function pollUpgradeStatus()', "apiRaw('/api/upgrade/status')",
     "api('/api/upgrade/apply'", "applyBtn.disabled = r.status !== 'ok'"].forEach(s => assert.ok(js.includes(s), '缺少：' + s));
-  ['applyUpgrade', 'pollUpgradeStatus'].forEach(fn => assert.ok(app.includes('window.' + fn + ' = ' + fn)));
+  assertAppExports(app, ['applyUpgrade', 'pollUpgradeStatus']);
+});
+
+// ------------------------------------------------------------------
+// BD. 需求单筛选多选（部门 / 是否排期 / CCB会议 / 标签）
+// ------------------------------------------------------------------
+const msIds = {};
+const msMeetings = {};
+async function msCreateOrder(num, department, tags) {
+  const r = await call('/api/orders', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ order_number: num, name: '多选测试-' + num, department, tags }) });
+  assert.equal(r.json().success, true, r.text);
+  return r.json().data.id;
+}
+async function msAddPoint(oid, desc) {
+  const r = await call('/api/orders/' + oid + '/points', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ description: desc }) });
+  assert.equal(r.json().success, true, r.text);
+  return r.json().data.id;
+}
+async function msAddSchedule(meetingId, oid, pid) {
+  const r = await call('/api/meetings/' + meetingId + '/schedules', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ order_id: oid, point_id: pid, system: '交易系统', version: 'v1' }) });
+  assert.equal(r.json().success, true, r.text);
+}
+function msNums(qs) {
+  return call('/api/orders?keyword=Q0&pageSize=100&' + qs).then(r => {
+    assert.equal(r.status, 200, r.text);
+    return r.json().items.map(o => o.order_number).sort();
+  });
+}
+
+test('BD. 需求单筛选多选', '准备测试数据：4 张需求单、3 个会议与排期/标签', async () => {
+  const fb = await getFallbackMeeting();
+  msMeetings['-'] = fb.id;
+  for (const name of ['多选会议甲-', '多选会议乙']) {
+    const r = await call('/api/meetings', { method: 'POST', headers: jsonHeaders,
+      body: JSON.stringify({ meeting_name: name, meeting_date: '2026-12-20' }) });
+    assert.equal(r.json().success, true, r.text);
+    msMeetings[name] = r.json().data.id;
+  }
+  msIds.Q01 = await msCreateOrder('Q01', '多选用部门A', ['重点']);
+  await msAddSchedule(msMeetings['多选会议甲-'], msIds.Q01, await msAddPoint(msIds.Q01, '多选测试点1'));
+  msIds.Q02 = await msCreateOrder('Q02', '多选用部门B', ['风险']);
+  await msAddSchedule(msMeetings['多选会议乙'], msIds.Q02, await msAddPoint(msIds.Q02, '多选测试点2'));
+  msIds.Q03 = await msCreateOrder('Q03', '多选用部门A', ['风险', '待确认']);
+  await msAddSchedule(msMeetings['-'], msIds.Q03, await msAddPoint(msIds.Q03, '多选测试点3'));
+  await msAddPoint(msIds.Q03, '多选测试点4未排期');
+  msIds.Q04 = await msCreateOrder('Q04', '多选用部门B', ['待确认']);
+  await msAddPoint(msIds.Q04, '多选测试点5未排期');
+  assert.deepEqual(await msNums(''), ['Q01', 'Q02', 'Q03', 'Q04']);
+});
+
+test('BD. 需求单筛选多选', '部门多选 OR、逗号分隔兼容与别名展开', async () => {
+  assert.deepEqual(await msNums('department=' + encodeURIComponent('多选用部门A')), ['Q01', 'Q03']);
+  assert.deepEqual(await msNums('department=' + encodeURIComponent('多选用部门A') + '&department=' + encodeURIComponent('多选用部门B')),
+    ['Q01', 'Q02', 'Q03', 'Q04']);
+  assert.deepEqual(await msNums('department=' + encodeURIComponent('多选用部门A,多选用部门B')),
+    ['Q01', 'Q02', 'Q03', 'Q04']);
+  const snapshot = cfgModule.snapshot();
+  try {
+    cfgModule.getAll().department_alias.push('多选用部门A旧名=多选用部门A');
+    cfgModule.restore(cfgModule.getAll()); // 触发别名缓存失效
+    assert.deepEqual(await msNums('department=' + encodeURIComponent('多选用部门A旧名') + '&department=' + encodeURIComponent('多选用部门B')),
+      ['Q01', 'Q02', 'Q03', 'Q04']);
+  } finally {
+    cfgModule.restore(snapshot);
+  }
+});
+
+test('BD. 需求单筛选多选', '是否排期多选 OR 且单值口径不变', async () => {
+  assert.deepEqual(await msNums('is_scheduled=1'), ['Q01', 'Q02', 'Q03'], '已排期包含部分排期');
+  assert.deepEqual(await msNums('is_scheduled=2'), ['Q03']);
+  assert.deepEqual(await msNums('is_scheduled=0'), ['Q04']);
+  assert.deepEqual(await msNums('is_scheduled=1&is_scheduled=0'), ['Q01', 'Q02', 'Q03', 'Q04'], '"1 已排期"包含部分排期');
+  assert.deepEqual(await msNums('is_scheduled=2&is_scheduled=0'), ['Q03', 'Q04']);
+  assert.deepEqual(await msNums('is_scheduled=1&is_scheduled=2&is_scheduled=0'), ['Q01', 'Q02', 'Q03', 'Q04']);
+});
+
+test('BD. 需求单筛选多选', 'CCB会议多选 OR 且兜底会议 "-" 精确匹配', async () => {
+  assert.deepEqual(await msNums('meeting_name=-'), ['Q03'], '兜底会议不应命中以 "-" 结尾的普通会议');
+  assert.deepEqual(await msNums('meeting_name=' + encodeURIComponent('多选会议甲-')), ['Q01']);
+  assert.deepEqual(await msNums('meeting_name=-&meeting_name=' + encodeURIComponent('多选会议乙')), ['Q02', 'Q03']);
+  assert.deepEqual(await msNums('meeting_name=' + encodeURIComponent('多选会议甲-') + '&meeting_name=' + encodeURIComponent('多选会议乙')),
+    ['Q01', 'Q02']);
+  assert.deepEqual(await msNums('meeting_name=' + encodeURIComponent('多选会议甲-,多选会议乙')), ['Q01', 'Q02']);
+});
+
+test('BD. 需求单筛选多选', '标签多选 OR、跨字段 AND 与汇总一致', async () => {
+  assert.deepEqual(await msNums('tag=' + encodeURIComponent('重点')), ['Q01']);
+  assert.deepEqual(await msNums('tag=' + encodeURIComponent('风险')), ['Q02', 'Q03']);
+  assert.deepEqual(await msNums('tag=' + encodeURIComponent('重点') + '&tag=' + encodeURIComponent('风险')),
+    ['Q01', 'Q02', 'Q03']);
+  assert.deepEqual(await msNums('tag=' + encodeURIComponent('重点,待确认')), ['Q01', 'Q03', 'Q04']);
+  const qs = 'department=' + encodeURIComponent('多选用部门A') + '&department=' + encodeURIComponent('多选用部门B')
+    + '&tag=' + encodeURIComponent('重点') + '&tag=' + encodeURIComponent('待确认')
+    + '&is_scheduled=1&is_scheduled=0';
+  assert.deepEqual(await msNums(qs), ['Q01', 'Q03', 'Q04'], '跨字段应保持 AND');
+  const r = (await call('/api/orders?keyword=Q0&pageSize=100&' + qs)).json();
+  assert.equal(r.summary.orders, 3, '汇总应按全部筛选结果统计');
+  assert.equal(r.summary.points, 4);
+});
+
+test('BD. 需求单筛选多选', '筛选导出与列表结果一致（含 tag 与 is_scheduled）', async () => {
+  const qs = 'keyword=Q0&department=' + encodeURIComponent('多选用部门A') + '&department=' + encodeURIComponent('多选用部门B')
+    + '&is_scheduled=1&is_scheduled=0&tag=' + encodeURIComponent('重点') + '&tag=' + encodeURIComponent('待确认')
+    + '&meeting_name=' + encodeURIComponent('多选会议甲-');
+  const list = (await call('/api/orders?pageSize=100&' + qs)).json();
+  assert.deepEqual(list.items.map(o => o.order_number), ['Q01']);
+  const exp = await fetch(BASE + '/api/export/filtered?' + qs, { headers: { Authorization: AUTH } });
+  assert.equal(exp.status, 200);
+  const wb = xlsx.read(Buffer.from(await exp.arrayBuffer()), { type: 'buffer' });
+  const rows = xlsx.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+  assert.deepEqual([...new Set(rows.map(r => r['需求单编号']))].sort(), ['Q01']);
+
+  const tagSchedQs = 'keyword=Q0&tag=' + encodeURIComponent('风险') + '&is_scheduled=2';
+  const list2 = (await call('/api/orders?pageSize=100&' + tagSchedQs)).json();
+  assert.deepEqual(list2.items.map(o => o.order_number), ['Q03']);
+  const exp2 = await fetch(BASE + '/api/export/filtered?' + tagSchedQs, { headers: { Authorization: AUTH } });
+  const wb2 = xlsx.read(Buffer.from(await exp2.arrayBuffer()), { type: 'buffer' });
+  const rows2 = xlsx.utils.sheet_to_json(wb2.Sheets[wb2.SheetNames[0]]);
+  assert.deepEqual([...new Set(rows2.map(r => r['需求单编号']))].sort(), ['Q03'], '导出应按标签与排期状态过滤');
+});
+
+test('BD. 需求单筛选多选', '前端多选控件与重复参数编码已接线', () => {
+  const vm = require('vm');
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const comp = fs.readFileSync(path.join(ROOT, 'public', 'js', 'components.js'), 'utf8');
+  const orders = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages/orders.js'), 'utf8');
+  const exp = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features/import-export.js'), 'utf8');
+  const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  ['filter-department', 'filter-is-scheduled', 'filter-ccb-meeting', 'filter-tag'].forEach(id => {
+    assert.ok(html.includes('id="' + id + '"') && html.includes('id="' + id + '-panel"'), '缺少多选控件 ' + id);
+    assert.ok(html.includes('data-action="msTogglePanel" data-args=\'[\"' + id + '\"]\''), '缺少面板触发 ' + id);
+  });
+  assert.ok(html.includes('<option value="1">已排期</option>') && html.includes('<option value="2">部分排期</option>')
+    && html.includes('<option value="0">未排期</option>'), '是否排期应包含三种状态');
+  ['msGetValues', 'msSetValues', 'msSetOptions', 'msUpdateLabel', 'buildFilterQuery'].forEach(fn =>
+    assert.ok(comp.includes('function ' + fn + '('), '缺少组件函数 ' + fn));
+  assertAppExports(app, ['msTogglePanel', 'msClosePanels', 'msToggleAll']);
+  assert.ok(orders.includes("msGetValues('filter-department')") && orders.includes('params.tag = tag')
+    && orders.includes('buildFilterQuery(params)'), 'orders.js 多选参数未接线');
+  assert.ok(exp.includes('buildFilterQuery(params)'), 'exportFiltered 应共用参数编码');
+
+  const sandbox = { encodeURIComponent, Set, Array, Object, document: undefined };
+  vm.createContext(sandbox);
+  vm.runInContext(comp, sandbox);
+  assert.equal(sandbox.buildFilterQuery({ department: ['多选用部门A', '多选用部门B'], tag: '重点', page: 1 }),
+    'department=' + encodeURIComponent('多选用部门A') + '&department=' + encodeURIComponent('多选用部门B')
+    + '&tag=' + encodeURIComponent('重点') + '&page=1');
+  assert.equal(sandbox.buildFilterQuery({ tag: [], keyword: '' }), '');
+
+  // 用极简 DOM 模拟验证摘要文案
+  const vals = [];
+  const opts = ['甲', '乙', '丙'].map(v => ({ value: v, textContent: v }));
+  const labelEl = { textContent: '', title: '' };
+  sandbox.document = {
+    getElementById(id) {
+      if (id === 'filter-x') return { options: opts, get selectedOptions() { return opts.filter(o => vals.includes(o.value)); }, dataset: { placeholder: '全部部门' } };
+      if (id === 'filter-x-label') return labelEl;
+      return null;
+    }
+  };
+  vm.runInContext('msUpdateLabel("filter-x")', sandbox);
+  assert.equal(labelEl.textContent, '全部部门');
+  vals.push('甲');
+  vm.runInContext('msUpdateLabel("filter-x")', sandbox);
+  assert.equal(labelEl.textContent, '甲');
+  vals.push('乙', '丙');
+  vm.runInContext('msUpdateLabel("filter-x")', sandbox);
+  assert.equal(labelEl.textContent, '全部部门', '全选时也显示占位文案');
+});
+
+// ------------------------------------------------------------------
+// BE. 流转文件关联规则提示与已排期列表需求单详情链接
+// ------------------------------------------------------------------
+test('BE. 规则提示与详情链接', '需求单详情「流转文件」Tab 简要展示关联规则', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const tabStart = html.indexOf('id="dtab-files"');
+  const tabEnd = html.indexOf('id="detail-files"', tabStart);
+  assert.ok(tabStart > 0 && tabEnd > tabStart, '应能定位流转文件 Tab');
+  const tab = html.slice(tabStart, tabEnd);
+  assert.ok(tab.includes('关联规则'), '流转文件 Tab 应展示关联规则说明');
+  assert.ok(tab.includes('服务单目录') && tab.includes('流转文件目录'));
+  assert.ok(tab.includes('PDF') && tab.includes('docx') && tab.includes('刷新关联'));
+  assert.ok(tab.includes('class="form-hint"'), '规则提示应使用弱化小号文字样式');
+});
+test('BE. 规则提示与详情链接', '已排期列表需求单标题可点击查看详情', () => {
+  const vm = require('vm');
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'renderers.js'), 'utf8');
+  const ctx = { esc: s => s };
+  vm.runInNewContext(src, ctx);
+  const html = ctx.renderScheduleHierarchy(
+    [{ order_id: 42, order_number: 'A01', order_name: '测试单', point_number: 'A01-1' }],
+    () => ''
+  );
+  assert.match(html, /<a\b[^>]*data-action="viewOrder" data-args='\[42\]'/, '需求单标题应链接到需求单详情');
+  assert.match(html, /data-action="toggleScheduleOrder"/, '点击链接不应触发折叠切换');
+  assert.ok(html.includes('A01') && html.includes('测试单'));
+  const sc = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'schedules.js'), 'utf8');
+  assert.ok(sc.includes('renderMeetingSchedules') && sc.includes('renderScheduleHierarchy'), '已排期列表应使用该层级渲染');
+});
+
+// ------------------------------------------------------------------
+// BF. 排期版本列与清单列宽
+// ------------------------------------------------------------------
+test('BF. 排期版本列', '需求单列表接口返回去重后的排期版本', async () => {
+  const orderNo = 'V' + String(Date.now()).slice(-6);
+  const o = await call('/api/orders', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ order_number: orderNo, name: '多版本排期需求', department: '交易中心' }) });
+  assert.equal(o.json().success, true);
+  const oid = o.json().data.id;
+  const p1 = await call('/api/orders/' + oid + '/points', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ description: '需求点一' }) });
+  const p2 = await call('/api/orders/' + oid + '/points', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ description: '需求点二' }) });
+  const p3 = await call('/api/orders/' + oid + '/points', { method: 'POST', headers: jsonHeaders,
+    body: JSON.stringify({ description: '需求点三' }) });
+  const mtg = (await call('/api/meetings')).json().data[0];
+  for (const [pid, ver] of [[p1.json().data.id, 'v2.0'], [p2.json().data.id, 'v1.0'], [p3.json().data.id, 'v2.0']]) {
+    const s = await call('/api/meetings/' + mtg.id + '/schedules', { method: 'POST', headers: jsonHeaders,
+      body: JSON.stringify({ order_id: oid, point_id: pid, system: '交易系统', version: ver }) });
+    assert.equal(s.json().success, true);
+  }
+  const list = (await call('/api/orders?keyword=' + encodeURIComponent(orderNo))).json();
+  const item = list.items.find(x => x.id === oid);
+  assert.ok(item, '新需求单应出现在列表中');
+  assert.deepEqual(item.schedule_summary.versions, ['v1.0', 'v2.0'], '应返回去重后的排期版本');
+});
+test('BF. 排期版本列', '清单与详情在上线预期后增加排期版本，并调整关联部门列宽', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const table = html.slice(html.indexOf('<table id="orders-table">'), html.indexOf('id="orders-pagination"'));
+  const head = table.slice(table.indexOf('<thead>'), table.indexOf('</thead>'));
+  const headers = [...head.matchAll(/<th>([^<]+)<\/th>/g)].map(m => m[1]);
+  assert.equal(headers[headers.indexOf('上线预期') + 1], '排期版本', '排期版本应紧跟上线预期');
+  assert.equal(headers.length, 11);
+  const cols = [...table.matchAll(/<col style="width:([\d.]+)%">/g)].map(m => parseFloat(m[1]));
+  assert.equal(cols.length, 11, '每列应有明确宽度');
+  assert.ok(cols[3] < cols[1], '关联部门宽度应小于名称列');
+  assert.ok(Math.abs(cols.reduce((a, b) => a + b, 0) - 100) < 0.01, '列宽合计应为 100%');
+  const detail = html.slice(html.indexOf('id="detail-modal"'), html.indexOf('id="drilldown-modal"'));
+  assert.ok(detail.indexOf('id="detail-schedule-versions"') > detail.indexOf('id="detail-launch-date"'),
+    '需求单详情排期版本应位于上线预期之后');
+  assert.ok(detail.indexOf('id="detail-tags"') > detail.indexOf('id="detail-schedule-versions"'));
+});
+test('BF. 排期版本列', '多版本上下叠放且清单/详情列宽样式生效', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
+  const rules = parseCss(css);
+  assert.equal(cssDecl(rules, '.version-stack', 'flex-direction'), 'column');
+  assert.equal(cssDecl(rules, '#detail-modal .detail-grid', 'grid-template-columns'), '.9fr 1.4fr 1fr');
+  assert.equal(cssDecl(rules, '.table-container table', 'table-layout'), 'fixed');
+  const js = fs.readFileSync(path.join(ROOT, 'public', 'js', 'pages', 'orders.js'), 'utf8');
+  assert.ok(js.includes('class="version-stack"'), '清单行应上下叠放排期版本');
+  assert.ok(js.includes("(o.schedules || []).map(s => (s.version || '').trim())"), '详情应从排期去重取版本');
+  assert.ok(js.includes('detail-schedule-versions'), '详情应渲染排期版本');
+  assert.equal((js.match(/colspan="11"/g) || []).length, 2, '空态与分组行 colspan 应同步为 11');
+});
+
+// ------------------------------------------------------------------
+// BG. 全局界面统一：设计令牌、断点与表格平铺
+// ------------------------------------------------------------------
+test('BG. 全局界面统一', '色彩收敛为语义令牌，断点统一为三档', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
+  const root = css.match(/:root\{([\s\S]*?)\}/)[1];
+  const tokens = [...root.matchAll(/(--[a-z0-9-]+)\s*:/g)].map(m => m[1]);
+  assert.ok(tokens.length >= 20 && tokens.length <= 60, '设计令牌应成体系且不过度膨胀');
+  const body = css.replace(/:root\{[\s\S]*?\}/, '');
+  assert.doesNotMatch(body, /#[0-9a-fA-F]{3,6}/, '业务规则不应残留硬编码色值');
+  assert.ok((body.match(/var\(--/g) || []).length >= 200, '主要色值应引用设计令牌');
+  const breakpoints = [...css.matchAll(/@media\(max-width:(\d+)px\)/g)].map(m => +m[1]);
+  assert.deepEqual([...new Set(breakpoints)].sort((a, b) => b - a), [1320, 900, 720], '断点应统一为三档');
+  assert.equal((css.match(/!important/g) || []).length, 2, '仅保留表单内联校验覆盖行内样式所需的 !important');
+});
+test('BG. 全局界面统一', '四个主要列表统一平铺且无最小宽度约束', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  const rules = parseCss(css);
+  assert.equal(cssDecl(rules, '.table-container table', 'table-layout'), 'fixed');
+  assert.equal(cssDecl(rules, '.table-container table', 'width'), '100%');
+  assert.doesNotMatch(css, /table-container table\{min-width/);
+  for (const id of ['orders-table', 'sq-table', 'ledgers-table', 'drilldown-table']) {
+    assert.ok(html.includes(`id="${id}"`), '缺少列表：' + id);
+  }
+  for (const id of ['orders-table', 'sq-table', 'ledgers-table']) {
+    const start = html.indexOf(`id="${id}"`);
+    const table = html.slice(start, html.indexOf('</table>', start));
+    const cols = [...table.matchAll(/<col style="width:([\d.]+)%">/g)].map(m => parseFloat(m[1]));
+    assert.ok(cols.length > 0 && Math.abs(cols.reduce((a, b) => a + b, 0) - 100) < 0.01, id + ' 列宽应合计 100%');
+  }
+});
+
+// ------------------------------------------------------------------
+// BH. 前端架构收敛：请求层、弹窗管理器与模块注册表
+// ------------------------------------------------------------------
+const FRONTEND_JS = [
+  'public/js/app.js', 'public/js/api.js', 'public/js/components.js',
+  ...fs.readdirSync(path.join(ROOT, 'public', 'js', 'features')).map(f => 'public/js/features/' + f),
+  ...fs.readdirSync(path.join(ROOT, 'public', 'js', 'pages')).map(f => 'public/js/pages/' + f)
+];
+test('BH. 前端架构收敛', '请求层统一收敛至 api.js，移除 fetch 全局补丁', () => {
+  const api = fs.readFileSync(path.join(ROOT, 'public', 'js', 'api.js'), 'utf8');
+  for (const fn of ['apiFetch', 'api', 'apiRaw', 'shouldRedirectOn401']) {
+    assert.ok(new RegExp('(async )?function ' + fn + '\\(').test(api), '缺少请求层函数：' + fn);
+  }
+  assert.doesNotMatch(api, /window\.fetch\s*=/, '不应再 monkey-patch window.fetch');
+  for (const f of FRONTEND_JS.filter(x => x !== 'public/js/api.js')) {
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    assert.doesNotMatch(src, /\bfetch\(/, f + ' 应通过 api/apiRaw/apiFetch 发请求');
+  }
+});
+test('BH. 前端架构收敛', '统一弹窗管理器提供 Esc、焦点与确认弹窗', () => {
+  const modal = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'modal.js'), 'utf8');
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  for (const fn of ['openModal', 'closeModal', 'closeAllModals', 'confirmDialog', 'ModalManager']) {
+    assert.ok(modal.includes(fn), '弹窗管理器缺少：' + fn);
+  }
+  for (const token of ["e.key === 'Escape'", 'aria-modal', '_returnFocus', 'closeHooks']) {
+    assert.ok(modal.includes(token), '弹窗管理器缺少能力：' + token);
+  }
+  assert.ok(html.includes('id="confirm-modal"'), '应提供统一确认弹窗');
+  assert.ok(html.includes('/js/features/modal.js'), '应加载弹窗管理器');
+  const api = fs.readFileSync(path.join(ROOT, 'public', 'js', 'api.js'), 'utf8');
+  assert.doesNotMatch(api, /function openModal|function closeModal/, 'api.js 不应再分散实现弹窗');
+  for (const f of FRONTEND_JS.filter(x => x.includes('/pages/'))) {
+    assert.doesNotMatch(fs.readFileSync(path.join(ROOT, f), 'utf8'), /(?<!confirmDialog)\bconfirm\(/,
+      f + ' 不应再使用原生 confirm');
+  }
+});
+test('BH. 前端架构收敛', '144 个全局赋值收敛为单一模块注册表', () => {
+  const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  assert.ok(app.includes('const MODULES = {'), '应有按模块分组的导出注册表');
+  assert.ok(app.includes('window.App = App'), '应有单一全局命名空间');
+  assert.doesNotMatch(app, /^window\.(?!App\b)[A-Za-z0-9_]+\s*=/m, '不应再有散落的 window.xxx = xxx');
+  assert.doesNotMatch(app, /Object\.assign\(window/, '事件改为委托后不再需要全局兼容桥');
+  const registry = app.slice(app.indexOf('const MODULES ='), app.indexOf('const App ='));
+  const names = new Set([...registry.matchAll(/\b([A-Za-z][A-Za-z0-9_]*)\b/g)].map(m => m[1]));
+  assert.ok(names.size >= 140, '注册表应覆盖原有导出规模');
+  assertAppExports(app, ['openModal', 'confirmDialog', 'apiFetch', 'loadOrders', 'navigate']);
+});
+
+// ------------------------------------------------------------------
+// BI. 事件委托：消除内联事件属性
+// ------------------------------------------------------------------
+test('BI. 事件委托', '全站无内联事件属性且动作均已在注册表登记', () => {
+  const app = fs.readFileSync(path.join(ROOT, 'public', 'js', 'app.js'), 'utf8');
+  const registry = app.slice(app.indexOf('const MODULES ='), app.indexOf('const App ='));
+  const exports = new Set([...registry.matchAll(/\b([A-Za-z][A-Za-z0-9_]*)\b/g)].map(m => m[1]));
+  const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
+  let total = 0;
+  for (const f of ['public/index.html', ...FRONTEND_JS]) {
+    const src = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    assert.doesNotMatch(src, /\bon(?:click|change|keydown|input|dragstart|dragover|drop|dragend|mouseover|mouseout|submit)="/,
+      f + ' 不应残留内联事件属性');
+    for (const m of src.matchAll(/data-action="([A-Za-z][A-Za-z0-9_ ]*)"/g)) {
+      m[1].trim().split(/\s+/).forEach(name => {
+        assert.ok(exports.has(name), f + ' 的 data-action 未注册：' + name);
+        total++;
+      });
+    }
+  }
+  assert.ok(total >= 250, '应有足量动作迁入委托：' + total);
+  assert.ok(html.includes('/js/features/actions.js'), '应加载统一事件委托模块');
+});
+test('BI. 事件委托', '委托器支持占位参数、按键过滤与多事件映射', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'actions.js'), 'utf8');
+  for (const token of ['@el', '@event', '@checked', '@value:', '@attr:', 'data-key',
+    'onList.indexOf(type)', 'JSON.parse', 'ActionDispatcher']) {
+    assert.ok(src.includes(token), '委托器缺少能力：' + token);
+  }
+  // 用纯函数语义验证参数解析不依赖浏览器
+  const vm = require('vm');
+  const ctx = { document: { addEventListener() {}, getElementById: id => id === 'x' ? { value: 'V1' } : null }, App: {} };
+  vm.runInNewContext(src + '\nthis.ActionDispatcher = ActionDispatcher;', ctx);
+  const calls = [];
+  ctx.App.toggle = (...args) => calls.push(args);
+  const el = {
+    dataset: { action: 'toggle', args: '[1,"@el","@checked","@value:x","@attr:data-dept"]' },
+    checked: true,
+    getAttribute: k => k === 'data-dept' ? '研发部' : null
+  };
+  const ev = { target: { closest: () => el }, key: 'Enter' };
+  ctx.ActionDispatcher.dispatch(ev, 'click');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 1);
+  assert.equal(calls[0][1], el);
+  assert.equal(calls[0][2], true);
+  assert.equal(calls[0][3], 'V1');
+  assert.equal(calls[0][4], '研发部');
+});
+
+// ------------------------------------------------------------------
+// BJ. P1 加固：参数转义、委托器健壮性与弹窗可访问性
+// ------------------------------------------------------------------
+test('BJ. P1 加固', 'actionAttrs 统一转义参数且字符串参数不再裸拼进 data-args', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'actions.js'), 'utf8');
+  assert.ok(src.includes('function actionAttrs('), '应提供 actionAttrs 统一生成动作属性');
+  const vm = require('vm');
+  const ctx = {
+    esc: s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+    document: { addEventListener() {} }
+  };
+  vm.runInNewContext(src, ctx);
+  const attrs = ctx.actionAttrs('demo', 'a"b&c', 1, '@el');
+  assert.match(attrs, /^data-action="demo" data-args="/, '应生成 data-action 与双引号包裹的 data-args');
+  assert.ok(attrs.includes('&quot;') && !attrs.includes('"a"'), '参数中的引号必须 HTML 转义');
+  const raw = attrs.match(/data-args="([^"]*)"/)[1];
+  const decoded = raw.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+  assert.deepEqual(JSON.parse(decoded), ['a"b&c', 1, '@el'], '解码后应还原原始参数');
+  for (const f of ['public/js/pages/orders.js', 'public/js/pages/config.js']) {
+    const s = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    assert.doesNotMatch(s, /data-args='\["\$\{/, f + ' 不应把字符串插值裸拼进 data-args');
+    assert.ok(s.includes('actionAttrs('), f + ' 应使用 actionAttrs 生成动态动作参数');
+  }
+});
+test('BJ. P1 加固', '委托器捕获同步与异步动作异常并提示', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'actions.js'), 'utf8');
+  const vm = require('vm');
+  const toasts = [];
+  const ctx = {
+    esc: s => String(s),
+    showToast: (m, t) => toasts.push([m, t]),
+    document: { addEventListener() {}, getElementById: () => null },
+    App: {
+      boom: () => { throw new Error('同步失败'); },
+      reject: () => Promise.reject(new Error('异步失败'))
+    }
+  };
+  vm.runInNewContext(src + '\nthis.ActionDispatcher = ActionDispatcher;', ctx);
+  const el = { dataset: { action: 'boom' }, tagName: 'BUTTON' };
+  ctx.ActionDispatcher.dispatch({ target: { closest: () => el } }, 'click');
+  el.dataset.action = 'reject';
+  ctx.ActionDispatcher.dispatch({ target: { closest: () => el } }, 'click');
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(toasts, [['同步失败', 'error'], ['异步失败', 'error']], '同步/异步异常都应转为错误提示');
+});
+test('BJ. P1 加固', '非原生控件可键盘激活且具备 role 与 tabindex', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'actions.js'), 'utf8');
+  const vm = require('vm');
+  const listeners = {};
+  const calls = [];
+  const ctx = {
+    esc: s => String(s),
+    showToast() {},
+    document: { addEventListener: (type, fn) => { listeners[type] = fn; }, getElementById: () => null },
+    App: { go: (arg) => calls.push(arg) }
+  };
+  vm.runInNewContext(src + '\nthis.ActionDispatcher = ActionDispatcher;', ctx);
+  ctx.ActionDispatcher.init();
+  let prevented = 0;
+  const divEl = { dataset: { action: 'go', args: '["x"]' }, tagName: 'DIV' };
+  listeners.keydown({ key: 'Enter', target: { closest: () => divEl }, preventDefault: () => prevented++ });
+  listeners.keydown({ key: ' ', target: { closest: () => divEl }, preventDefault: () => prevented++ });
+  assert.deepEqual(calls, ['x', 'x'], 'Enter/空格应触发点击型动作');
+  assert.equal(prevented, 2, '应阻止空格滚动等默认行为');
+  calls.length = 0;
+  const btnEl = { dataset: { action: 'go', args: '["y"]' }, tagName: 'BUTTON' };
+  listeners.keydown({ key: 'Enter', target: { closest: () => btnEl }, preventDefault: () => prevented++ });
+  assert.deepEqual(calls, [], '原生按钮由浏览器自行触发，委托器不重复触发');
+
+  let total = 0;
+  for (const f of ['public/index.html', ...FRONTEND_JS]) {
+    const s = fs.readFileSync(path.join(ROOT, f), 'utf8');
+    for (const m of s.matchAll(/<([a-zA-Z0-9]+)\b[^>]*data-action="[^"]*"[^>]*>/g)) {
+      if (!['div', 'span', 'tr'].includes(m[1].toLowerCase())) continue;
+      total++;
+      assert.ok(/role="(button|option)"/.test(m[0]) && /tabindex="0"/.test(m[0]),
+        f + ' 可点击非原生控件应带 role="button" 与 tabindex="0"');
+    }
+  }
+  assert.ok(total >= 50, '应覆盖全部可点击非原生控件：' + total);
+});
+test('BJ. P1 加固', '弹窗补充 dialog 语义、标题关联与 Tab 焦点圈定', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'features', 'modal.js'), 'utf8');
+  for (const token of ["'role', 'dialog'", 'aria-labelledby', "aria-label", 'aria-modal',
+    "e.key !== 'Tab'", 'shiftKey', 'getFocusable', 'handleKeydown', 'topEl.contains(active)']) {
+    assert.ok(src.includes(token), '弹窗管理器缺少可访问性能力：' + token);
+  }
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'css', 'style.css'), 'utf8');
+  assert.ok(css.includes('[data-action]:focus-visible'), '应有统一键盘焦点样式');
+
+  const vm = require('vm');
+  const attrs = {};
+  const focused = [];
+  const mkBtn = name => ({ offsetParent: 1, getClientRects: () => [1], focus: () => focused.push(name) });
+  const btnA = mkBtn('first'), btnB = mkBtn('last');
+  const title = { id: '' };
+  const modal = {
+    classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, contains(c) { return this._s.has(c); } },
+    style: {},
+    dataset: {},
+    setAttribute(k, v) { attrs[k] = v; },
+    removeAttribute(k) { delete attrs[k]; },
+    getAttribute(k) { return attrs[k]; },
+    querySelector: sel => sel.includes('h3') ? title : null,
+    querySelectorAll: () => [btnA, btnB],
+    contains: node => node === btnA || node === btnB
+  };
+  const listeners = {};
+  const ctx = {
+    window: { confirm: () => true },
+    setTimeout: fn => fn(),
+    document: {
+      activeElement: null,
+      getElementById: id => id === 'm' ? modal : null,
+      querySelectorAll: () => [],
+      addEventListener: (t, fn) => { listeners[t] = fn; },
+      contains: () => true
+    }
+  };
+  vm.runInNewContext(src + '\nthis.ModalManager = ModalManager;', ctx);
+  ctx.ModalManager.init();
+  ctx.ModalManager.open('m');
+  assert.equal(attrs.role, 'dialog');
+  assert.equal(attrs['aria-modal'], 'true');
+  assert.equal(attrs['aria-labelledby'], 'm-title');
+  assert.equal(title.id, 'm-title');
+  assert.deepEqual(focused, ['first'], '打开时应聚焦首个可聚焦元素');
+  let prevented = 0;
+  ctx.document.activeElement = btnB;
+  listeners.keydown({ key: 'Tab', shiftKey: false, preventDefault: () => prevented++ });
+  assert.equal(prevented, 1, 'Tab 到最后一个元素应循环回首个');
+  assert.equal(focused[focused.length - 1], 'first');
+  ctx.document.activeElement = btnA;
+  listeners.keydown({ key: 'Tab', shiftKey: true, preventDefault: () => prevented++ });
+  assert.equal(focused[focused.length - 1], 'last', 'Shift+Tab 在首个元素应循环到末尾');
+  listeners.keydown({ key: 'Escape', preventDefault: () => {} });
+  assert.equal(modal.classList.contains('open'), false, 'Esc 应关闭顶层弹窗');
 });
 
 // ------------------------------------------------------------------

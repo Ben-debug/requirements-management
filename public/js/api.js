@@ -13,32 +13,53 @@ function shouldRedirectOn401(url) {
   if (u.indexOf('/api/auth/login') !== -1 || u.indexOf('/api/auth/setup') !== -1 || u.indexOf('/api/auth/status') !== -1) return false;
   return true;
 }
-// 全局兜底：页面内大量请求直接使用 fetch，统一处理会话过期
-(function wrapFetch() {
-  const nativeFetch = window.fetch.bind(window);
-  window.fetch = function (input, init) {
-    return nativeFetch(input, init).then(res => {
-      const url = typeof input === 'string' ? input : (input && input.url);
-      if (res.status === 401 && shouldRedirectOn401(url)) redirectToLogin();
-      return res;
-    });
-  };
-})();
-
-/** 封装的 fetch 请求，自动处理 JSON */
-async function api(url, opts={}) {
-  const res = await fetch(url, { headers:{'Content-Type':'application/json', ...opts.headers}, ...opts });
+/** 统一请求入口：处理会话过期、请求头合并与 HTTP 错误；返回原始 Response */
+async function apiFetch(url, opts = {}) {
+  const { headers, ...rest } = opts;
+  const body = rest.body;
+  const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
+  const isRawBody = body == null || typeof body === 'string'
+    || (typeof Blob !== 'undefined' && body instanceof Blob)
+    || (typeof ArrayBuffer !== 'undefined' && body instanceof ArrayBuffer)
+    || (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams);
+  const finalOpts = { ...rest, ...(!isRawBody ? { body: JSON.stringify(body) } : {}) };
+  const finalHeaders = { ...(isForm ? {} : { 'Content-Type': 'application/json' }), ...headers };
+  const res = await fetch(url, { ...finalOpts, headers: finalHeaders });
   if (res.status === 401 && shouldRedirectOn401(url)) redirectToLogin();
-  const data = await res.json();
-  if (!data.success) throw new Error(data.message||'请求失败');
+  if (!res.ok) {
+    let msg = `请求失败 (${res.status})`;
+    try { const e = await res.json(); if (e && e.message) msg = e.message; } catch (_) {}
+    throw new Error(msg);
+  }
+  return res;
+}
+
+/** 请求 JSON 并在 success=false 时抛错（业务成功路径） */
+async function api(url, opts = {}) {
+  const data = await (await apiFetch(url, opts)).json();
+  if (!data.success) throw new Error(data.message || '请求失败');
   return data;
 }
 
-/** Toast 提示 */
-function showToast(msg, type='info') {
-  const t = document.createElement('div'); t.className = `toast toast-${type}`; t.textContent = msg;
-  document.getElementById('toast-container').appendChild(t);
-  setTimeout(() => t.remove(), 3000);
+/** 请求 JSON 但保留 success=false 的返回，交由调用方自行提示 */
+async function apiRaw(url, opts = {}) {
+  return (await apiFetch(url, opts)).json();
+}
+
+/** Toast 提示：错误留存至手动关闭，普通提示 3 秒后自动消失；可传 duration 覆盖 */
+function showToast(msg, type='info', duration) {
+  const container = document.getElementById('toast-container');
+  const t = document.createElement('div');
+  t.className = `toast toast-${type}`;
+  t.textContent = msg;
+  t.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  t.title = type === 'error' ? '点击关闭' : '';
+  t.addEventListener('click', () => t.remove());
+  container.appendChild(t);
+  // 防止连续错误把屏幕铺满
+  while (container.children.length > 5) container.firstElementChild.remove();
+  const ttl = duration != null ? duration : (type === 'error' ? 0 : 3000);
+  if (ttl > 0) setTimeout(() => t.remove(), ttl);
 }
 
 /** 复制文本：优先 Clipboard API；局域网 http 非安全上下文回退 execCommand */
@@ -68,7 +89,7 @@ async function copyText(text) {
 
 /** 退出登录 */
 async function logout() {
-  try { await fetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+  try { await apiFetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
   location.replace('/login');
 }
 
@@ -78,34 +99,6 @@ function esc(str) {
   if (str == null || str === '') return '';
   return String(str).replace(/[&<>"']/g, c => ESC_MAP[c]);
 }
-
-/** 打开弹窗 */
-function openModal(id) {
-  const el = document.getElementById(id);
-  el.classList.add('open');
-  const openModals = document.querySelectorAll('.modal-overlay.open');
-  if (openModals.length > 1) {
-    el.style.zIndex = 1000 + openModals.length;
-  }
-}
-
-/** 关闭弹窗（关闭详情弹窗时自动刷新列表） */
-function closeModal(id) {
-  const el = document.getElementById(id);
-  el.classList.remove('open');
-  el.style.zIndex = '';
-  if (id === 'detail-modal' && typeof loadOrders === 'function') loadOrders();
-}
-
-// 点击遮罩层关闭弹窗
-document.querySelectorAll('.modal-overlay').forEach(el => {
-  el.addEventListener('click', e => {
-    if (e.target === el) {
-      el.classList.remove('open');
-      if (el.id === 'detail-modal' && typeof loadOrders === 'function') loadOrders();
-    }
-  });
-});
 
 /** 表单内联校验：显示错误 */
 function showFieldError(fieldId, message) {

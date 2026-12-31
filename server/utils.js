@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const xlsx = require('xlsx');
 const paths = require('./paths');
+const config = require('./config');
 
 /** 数字补零 */
 /** 归一化标签：接受 JSON 数组、逗号分隔字符串或数组，去空去重 */
@@ -38,6 +39,93 @@ function tagsToJson(raw) { return JSON.stringify(normalizeTags(raw)); }
 /** SQL 片段：按标签精确匹配；对历史脏数据做 json_valid 容错 */
 function tagEqualsSql(column) {
   return `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(${column}) THEN ${column} ELSE '[]' END) WHERE value = ?)`;
+}
+
+/** 查询参数多值归一化：兼容重复参数（数组）与逗号分隔串，去空去重 */
+function queryValues(raw) {
+  const arr = Array.isArray(raw) ? raw : String(raw == null ? '' : raw).split(/[,，]/);
+  const seen = new Set();
+  const out = [];
+  for (const item of arr) {
+    const v = String(item == null ? '' : item).trim();
+    if (v && !seen.has(v)) { seen.add(v); out.push(v); }
+  }
+  return out;
+}
+
+function firstQueryValue(raw) {
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
+/**
+ * 需求单列表与筛选导出的公共 WHERE 条件构造
+ * 同字段多选为 OR（整体加括号），跨字段为 AND；兼容单值与逗号分隔
+ * 返回 { whereSql, params }，whereSql 不含 WHERE 关键字
+ */
+function buildOrderFilterWhere(query) {
+  const q = query || {};
+  const clauses = [];
+  const params = [];
+
+  const depts = queryValues(q.department);
+  if (depts.length) {
+    const names = [...new Set(depts.flatMap(d => config.expandNames('department', d)))];
+    if (names.length) {
+      clauses.push(`department IN (${names.map(() => '?').join(',')})`);
+      params.push(...names);
+    } else {
+      clauses.push('1=0');
+    }
+  }
+
+  const keyword = firstQueryValue(q.keyword);
+  if (keyword) {
+    // 与全局搜索保持一致的字段范围，便于「查看全部结果」跳转后看到完整匹配集
+    const k = `%${keyword}%`;
+    clauses.push('(order_number LIKE ? OR name LIKE ? OR proposer LIKE ? OR department LIKE ? OR EXISTS (SELECT 1 FROM requirement_points rp WHERE rp.order_id=requirement_orders.id AND (rp.description LIKE ? OR rp.point_number LIKE ?)))');
+    params.push(k, k, k, k, k, k);
+  }
+
+  const tags = queryValues(q.tag);
+  if (tags.length) {
+    clauses.push(`(${tags.map(t => { params.push(t); return tagEqualsSql('requirement_orders.tags'); }).join(' OR ')})`);
+  }
+
+  const dateFrom = firstQueryValue(q.date_from);
+  const dateTo = firstQueryValue(q.date_to);
+  if (dateFrom) { clauses.push('propose_date >= ?'); params.push(dateFrom); }
+  if (dateTo) { clauses.push('propose_date <= ?'); params.push(dateTo); }
+
+  const isProject = firstQueryValue(q.is_project);
+  if (isProject === '1') {
+    clauses.push('EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id AND cs.is_project=1)');
+  } else if (isProject === '0') {
+    clauses.push('NOT EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id AND cs.is_project=1)');
+  }
+
+  const hasSchedule = 'EXISTS (SELECT 1 FROM ccb_schedules cs JOIN requirement_points rp ON cs.point_id=rp.id WHERE rp.order_id=requirement_orders.id)';
+  const schedMap = {
+    '1': hasSchedule,
+    '2': `${hasSchedule} AND EXISTS (SELECT 1 FROM requirement_points rp WHERE rp.order_id=requirement_orders.id AND NOT EXISTS (SELECT 1 FROM ccb_schedules cs WHERE cs.point_id=rp.id))`,
+    '0': `NOT ${hasSchedule}`
+  };
+  const schedParts = [...new Set(queryValues(q.is_scheduled).map(v => schedMap[v]).filter(Boolean))];
+  if (schedParts.length) clauses.push(`(${schedParts.join(' OR ')})`);
+
+  const meetings = queryValues(q.meeting_name);
+  if (meetings.length) {
+    const meetingParts = meetings.map(m => {
+      if (m === '-') {
+        // 兜底会议名 '-' 用精确匹配，避免 LIKE '%-' 命中所有含连字符的会议
+        return "EXISTS (SELECT 1 FROM ccb_schedules cs JOIN ccb_meetings cm ON cs.meeting_id=cm.id WHERE cs.order_id=requirement_orders.id AND cm.meeting_name = '-')";
+      }
+      params.push(`%${m}%`);
+      return 'EXISTS (SELECT 1 FROM ccb_schedules cs JOIN ccb_meetings cm ON cs.meeting_id=cm.id WHERE cs.order_id=requirement_orders.id AND cm.meeting_name LIKE ?)';
+    });
+    clauses.push(`(${meetingParts.join(' OR ')})`);
+  }
+
+  return { whereSql: clauses.join(' AND '), params };
 }
 
 function pad2(n) {
@@ -325,7 +413,7 @@ function handleFileOpen(req, res, filePath, fileName) {
 }
 
 module.exports = {
-  normalizeTags, tagsToJson, tagEqualsSql,
+  normalizeTags, tagsToJson, tagEqualsSql, queryValues, buildOrderFilterWhere,
   pad2, normalizeDate, paginate, normalizePaging, selectByIn, sendWorkbook,
   walkDir, walkDirAsync, uniqueFilePath, moveFile, encodeName,
   PREVIEW_MIME, sendFileInline, isLocalClient, defaultAllowedRoots,

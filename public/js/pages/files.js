@@ -30,7 +30,7 @@ async function renderFileTypeTabs(d) {
   const container = document.getElementById('file-type-tabs');
   if (container) {
     container.innerHTML = types.map(t =>
-      '<div class="tab-item" data-ft="' + esc(t) + '" onclick="switchFileTypeTab(this)">' + esc(t) +
+      '<div class="tab-item" data-ft="' + esc(t) + '" data-action="switchFileTypeTab" data-args="[&quot;@el&quot;]" role="button" tabindex="0">' + esc(t) +
       ' <span class="tab-count">' + (d.typeCounts[t] || 0) + '</span></div>'
     ).join('');
   }
@@ -61,8 +61,7 @@ async function loadFiles() {
     params.set('page', filePage);
     params.set('pageSize', resolvePreference('files', 'pageSize'));
 
-    const r = await fetch('/api/files?' + params.toString());
-    const d = await r.json();
+    const d = await apiRaw('/api/files?' + params.toString());
     if (!d.success) { showToast(d.message, 'error'); return; }
 
     // 渲染类型 tab 与回收站角标
@@ -130,13 +129,13 @@ async function loadFiles() {
           <div class="action-group">
             ${previewBtn}
             <a class="btn btn-sm" href="/api/files/${f.id}/download" target="_blank" title="下载">📥 下载</a>
-            <button class="btn btn-sm btn-danger" onclick="deleteFileFromList(${f.id})" title="删除">🗑 删除</button>
+            <button class="btn btn-sm btn-danger" data-action="deleteFileFromList" data-args='[${f.id}]' title="删除">🗑 删除</button>
           </div>
         </div>`;
       }).join('');
 
       return `<div class="file-group-card">
-        <div class="file-group-header" onclick="this.nextElementSibling.classList.toggle('collapsed');this.querySelector('.group-arrow').classList.toggle('collapsed')">
+        <div class="file-group-header" data-action="toggleFileGroup" data-args='["@el"]' role="button" tabindex="0">
           <div class="group-title">${groupIcon} ${esc(groupLabel)} <span class="group-count">${files.length} 个文件</span></div>
           <span class="group-arrow">▼</span>
         </div>
@@ -148,11 +147,11 @@ async function loadFiles() {
     pc.innerHTML = '';
     if (d.totalPages > 1) {
       pc.innerHTML =
-        '<button class="page-btn" onclick="gotoFilePage(1)" ' + (d.page <= 1 ? 'disabled' : '') + '>«</button>' +
-        '<button class="page-btn" onclick="gotoFilePage(' + (d.page - 1) + ')" ' + (d.page <= 1 ? 'disabled' : '') + '>‹</button>' +
+        '<button class="page-btn" data-action="gotoFilePage" data-args="[1]" ' + (d.page <= 1 ? 'disabled' : '') + '>«</button>' +
+        '<button class="page-btn" data-action="gotoFilePage" data-args="[' + (d.page - 1) + ']" ' + (d.page <= 1 ? 'disabled' : '') + '>‹</button>' +
         '<span class="page-info">第 ' + d.page + '/' + d.totalPages + ' 页 (共' + d.total + '条)</span>' +
-        '<button class="page-btn" onclick="gotoFilePage(' + (d.page + 1) + ')" ' + (d.page >= d.totalPages ? 'disabled' : '') + '>›</button>' +
-        '<button class="page-btn" onclick="gotoFilePage(' + d.totalPages + ')" ' + (d.page >= d.totalPages ? 'disabled' : '') + '>»</button>';
+        '<button class="page-btn" data-action="gotoFilePage" data-args="[' + (d.page + 1) + ']" ' + (d.page >= d.totalPages ? 'disabled' : '') + '>›</button>' +
+        '<button class="page-btn" data-action="gotoFilePage" data-args="[' + d.totalPages + ']" ' + (d.page >= d.totalPages ? 'disabled' : '') + '>»</button>';
     }
   } catch (e) { console.error(e); }
 }
@@ -177,7 +176,7 @@ function resetFileFilter() {
 }
 
 async function deleteFileFromList(id) {
-  if (!confirm('确定删除该文件？\n文件将被移入回收站，可随时恢复。')) return;
+  if (!await confirmDialog('确定删除该文件？\n文件将被移入回收站，可随时恢复。')) return;
   try { await api('/api/files/' + id, { method: 'DELETE' }); showToast('已移入回收站', 'success'); loadFiles(); } catch (e) {}
 }
 
@@ -193,8 +192,7 @@ async function showTrashModal() {
 
 async function loadTrashFiles() {
   try {
-    const r = await fetch('/api/files/trash?page=' + trashPage + '&pageSize=' + TRASH_PAGE_SIZE);
-    const d = await r.json();
+    const d = await apiRaw('/api/files/trash?page=' + trashPage + '&pageSize=' + TRASH_PAGE_SIZE);
     if (!d.success) { showToast(d.message, 'error'); return; }
 
     const info = document.getElementById('trash-info');
@@ -222,8 +220,8 @@ async function loadTrashFiles() {
           <span style="font-size:11px;color:#ff4d4f">删除于 ${esc(deletedDate)}</span>
         </div>
         <div class="action-group">
-          <button class="btn btn-sm btn-success" onclick="restoreFile(${f.id})" title="恢复到原需求单">♻️ 恢复</button>
-          <button class="btn btn-sm btn-danger" onclick="permanentDeleteFile(${f.id})" title="彻底删除，不可恢复">🗑️ 永久删除</button>
+          <button class="btn btn-sm btn-success" data-action="restoreFile" data-args='[${f.id}]' title="恢复到原需求单">♻️ 恢复</button>
+          <button class="btn btn-sm btn-danger" data-action="permanentDeleteFile" data-args='[${f.id}]' title="彻底删除，不可恢复">🗑️ 永久删除</button>
         </div>
       </div>`;
     }).join('');
@@ -232,7 +230,7 @@ async function loadTrashFiles() {
     if (d.totalPages > 1) {
       let ph = '<div class="pagination" style="margin-top:12px">';
       for (let i = 1; i <= d.totalPages; i++) {
-        ph += `<a href="javascript:void(0)" class="${i === trashPage ? 'active' : ''}" onclick="gotoTrashPage(${i})">${i}</a>`;
+        ph += `<a href="javascript:void(0)" class="${i === trashPage ? 'active' : ''}" data-action="gotoTrashPage" data-args='[${i}]'>${i}</a>`;
       }
       ph += '</div>';
       pagination.innerHTML = ph;
@@ -260,7 +258,7 @@ async function restoreFile(id) {
 }
 
 async function permanentDeleteFile(id) {
-  if (!confirm('确定永久删除该文件？\n此操作不可恢复！')) return;
+  if (!await confirmDialog('确定永久删除该文件？\n此操作不可恢复！')) return;
   try {
     const d = await api('/api/files/' + id + '/permanent', { method: 'DELETE' });
     showToast(d.message || '文件已永久删除', 'success');
@@ -271,7 +269,7 @@ async function permanentDeleteFile(id) {
 }
 
 async function clearAllTrash() {
-  if (!confirm('确定清空回收站？\n回收站中所有文件将被永久删除，此操作不可恢复！')) return;
+  if (!await confirmDialog('确定清空回收站？\n回收站中所有文件将被永久删除，此操作不可恢复！')) return;
   try {
     const d = await api('/api/files/trash/clear', { method: 'POST' });
     showToast(d.message || '回收站已清空', 'success');

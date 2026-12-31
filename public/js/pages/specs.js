@@ -51,8 +51,7 @@ async function loadSpecTree() {
     const v = document.getElementById('spec-version-filter')?.value;
     if (v) params.set('version', v);
 
-    const r = await fetch('/api/specs/tree?' + params.toString());
-    const d = await r.json();
+    const d = await apiRaw('/api/specs/tree?' + params.toString());
     if (!d.success) { showToast(d.message, 'error'); return; }
 
     const verSel = document.getElementById('spec-version-filter');
@@ -92,7 +91,7 @@ function renderFileTypeBranch(cfg) {
         <span class="tree-label"><a href="${open.url}" class="file-link" target="_blank" rel="noopener noreferrer" title="${open.title}">${esc(label)}</a>${open.previewable ? ` <a href="${open.downloadUrl}" class="file-link" style="font-size:11px" title="下载文件" target="_blank" rel="noopener noreferrer">📥</a>` : ''}</span>
         ${desc ? `<span class="tree-desc">${desc}</span>` : ''}
         <span class="tree-meta">
-          <button class="btn-icon btn-icon-danger" onclick="event.stopPropagation();deleteSpecMeeting(${item.id})" title="删除">🗑️</button>
+          <button class="btn-icon btn-icon-danger" data-action="deleteSpecMeeting" data-args='[${item.id}]' title="删除">🗑️</button>
         </span>
       </div>
     </div>`;
@@ -129,8 +128,8 @@ function renderArchiveDocBranch(cfg) {
         <span class="tree-label"><a href="${open.url}" class="file-link" target="_blank" rel="noopener noreferrer" title="${open.title}">${esc(doc.file_name)}</a>${open.previewable ? ` <a href="${open.downloadUrl}" class="file-link" style="font-size:11px" title="下载文件" target="_blank" rel="noopener noreferrer">📥</a>` : ''}</span>${autoTag}${catTag}${deptTag}
         <span class="tree-meta">
           <span class="tree-count">${hasSys ? systems.length : 0} 个系统</span>
-          <button class="btn-icon" onclick="event.stopPropagation();openSpecMatch(${doc.id})" title="匹配系统">🔗</button>
-          <button class="btn-icon btn-icon-danger" onclick="event.stopPropagation();deleteSpec(${doc.id})" title="删除">🗑️</button>
+          <button class="btn-icon" data-action="openSpecMatch" data-args='[${doc.id}]' title="匹配系统">🔗</button>
+          <button class="btn-icon btn-icon-danger" data-action="deleteSpec" data-args='[${doc.id}]' title="删除">🗑️</button>
         </span>
       </div>
       <div class="tree-children" style="display:none">
@@ -148,7 +147,7 @@ function renderArchiveDocBranch(cfg) {
                   <div class="tree-node-header" data-level="order">
                     <span class="tree-arrow ${order.points.length ? '' : 'tree-arrow-empty'}">${order.points.length ? '▶' : ''}</span>
                     <span class="tree-icon">📋</span>
-                    <span class="tree-label"><a href="javascript:void(0)" onclick="event.stopPropagation();viewOrderFromSpec(${order.order_id})" class="order-link" title="查看需求单详情">${esc(order.order_number)} ${esc(order.order_name)}</a></span>
+                    <span class="tree-label"><a href="javascript:void(0)" data-action="viewOrderFromSpec" data-args='[${order.order_id}]' class="order-link" title="查看需求单详情">${esc(order.order_number)} ${esc(order.order_name)}</a></span>
                     <span class="tree-meta"><span class="tree-count">${order.points.length} 个需求点</span></span>
                   </div>
                   <div class="tree-children" style="display:none">
@@ -248,14 +247,12 @@ document.addEventListener('DOMContentLoaded', () => {
 async function scanSpecDocs() {
   const version = document.getElementById('spec-version-filter')?.value;
   if (!version) { showToast('请先选择版本', 'error'); return; }
-  if (!confirm(`确认为版本「${version}」扫描目录？\n\n📁 文件直接放入「需规目录/${version}/」，扫描规则：\n　· 文件名含「评审」或「纪要」（或旧 meetings 目录）→ 评审会议纪要\n　· PDF → 签字扫描件\n　· 其余 Word/Office 文件 → word版本\n　· 非纪要文档的文件名必须包含系统名或系统别名，否则跳过不归档（避免出现非真实系统）\n　· 文件名含部门名时，该系统下只关联该部门提出的需求单\n💡 每个文件只保留一条归档记录，重复扫描按当前规则覆盖旧记录`)) return;
-  const btn = document.querySelector('button[onclick="scanSpecDocs()"]');
+  if (!await confirmDialog(`确认为版本「${version}」扫描目录？\n\n📁 文件直接放入「需规目录/${version}/」，扫描规则：\n　· 文件名含「评审」或「纪要」（或旧 meetings 目录）→ 评审会议纪要\n　· PDF → 签字扫描件\n　· 其余 Word/Office 文件 → word版本\n　· 非纪要文档的文件名必须包含系统名或系统别名，否则跳过不归档（避免出现非真实系统）\n　· 文件名含部门名时，该系统下只关联该部门提出的需求单\n💡 每个文件只保留一条归档记录，重复扫描按当前规则覆盖旧记录`)) return;
+  const btn = document.querySelector('button[data-action="scanSpecDocs"]');
   const orig = btn?.textContent || '🔍 扫描目录';
   if (btn) { btn.disabled = true; btn.textContent = '⏳ 扫描中...'; }
   try {
-    const r = await fetch('/api/specs/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version }) });
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api('/api/specs/scan', { method: 'POST', body: { version } });
     if (d.skipBecauseMissingVersionDir) {
       showToast('⚠️ ' + d.message.replace(/\n/g, ' '), 'error', 8000);
     } else if (d.skipped_count > 0) {
@@ -276,9 +273,7 @@ async function scanSpecDocs() {
 
 async function openSpecMatch(id) {
   try {
-    const r = await fetch('/api/specs/' + id);
-    const d = await r.json();
-    if (!d.success) throw new Error(d.message);
+    const d = await api('/api/specs/' + id);
     const spec = d.data;
     document.getElementById('spec-match-filename').textContent = spec.file_name;
     document.getElementById('spec-match-version-display').textContent = spec.version;
@@ -292,10 +287,8 @@ async function openSpecMatch(id) {
     document.getElementById('spec-match-version').value = spec.version;
     document.getElementById('spec-match-preview').style.display = 'none';
 
-    const sysRes = await fetch('/api/specs/systems?version=' + encodeURIComponent(spec.version)
+    const sysData = await api('/api/specs/systems?version=' + encodeURIComponent(spec.version)
       + '&department=' + encodeURIComponent(spec.matched_department || ''));
-    const sysData = await sysRes.json();
-    if (!sysData.success) throw new Error(sysData.message);
 
     const currentSystems = spec.matched_systems ? spec.matched_systems.split(',').filter(Boolean) : [];
     const sysContainer = document.getElementById('spec-match-systems');
@@ -370,7 +363,7 @@ async function confirmSpecMatch() {
 }
 
 async function deleteSpec(id) {
-  if (!confirm('确定删除该需规文档记录？')) return;
+  if (!await confirmDialog('确定删除该需规文档记录？')) return;
   try { await api('/api/specs/' + id, { method: 'DELETE' }); showToast('已删除', 'success'); loadSpecTree(); } catch (e) {}
 }
 
@@ -379,7 +372,7 @@ async function deleteSpec(id) {
 // ============================================================
 
 async function deleteSpecMeeting(id) {
-  if (!confirm('确定删除该评审会议纪要？')) return;
+  if (!await confirmDialog('确定删除该评审会议纪要？')) return;
   try { await api('/api/specs/meetings/' + id, { method: 'DELETE' }); showToast('已删除', 'success'); loadSpecTree(); } catch (e) {}
 }
 
@@ -401,8 +394,7 @@ function specBadgeList(raw) {
 }
 
 async function initSpecQuery() {
-  const r = await fetch('/api/specs/query?page=1&pageSize=1');
-  const d = await r.json();
+  const d = await apiRaw('/api/specs/query?page=1&pageSize=1');
   if (!d.success) return;
   const f = d.filters || {};
 
@@ -446,8 +438,8 @@ function specQueryRow(item) {
     <td>${specBadgeList(item.related_departments)}</td>
     <td>${autoTag}</td>
     <td style="white-space:nowrap">
-      <button class="btn-icon" onclick="event.stopPropagation();openSpecMatch(${item.id})" title="匹配系统">🔗</button>
-      <button class="btn-icon btn-icon-danger" onclick="event.stopPropagation();deleteSpec(${item.id})" title="删除">🗑️</button>
+      <button class="btn-icon" data-action="openSpecMatch" data-args='[${item.id}]' title="匹配系统">🔗</button>
+      <button class="btn-icon btn-icon-danger" data-action="deleteSpec" data-args='[${item.id}]' title="删除">🗑️</button>
     </td>
   </tr>`;
 }
@@ -472,8 +464,7 @@ async function loadSpecQuery(page) {
   if (project) params.set('project_name', project);
   if (keyword) params.set('keyword', keyword);
 
-  const r = await fetch('/api/specs/query?' + params.toString());
-  const d = await r.json();
+  const d = await apiRaw('/api/specs/query?' + params.toString());
   if (!d.success) { showToast(d.message, 'error'); return; }
 
   const tbody = document.getElementById('sq-results');
